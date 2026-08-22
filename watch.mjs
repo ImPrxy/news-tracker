@@ -529,14 +529,16 @@ function isRuntimeChunk(name) {
 
 function isNoiseChunk(name) {
   return isRuntimeChunk(name)
-    || /statsig|sentry|segment|analytics|gtm-|hotjar|datadog|amplitude/i.test(String(name || ""));
+    || /posthog|statsig|sentry|segment|amplitude|hotjar|datadog|gtm-|root-|compiler-runtime|jsx-runtime|analytics/i.test(
+      String(name || "")
+    );
 }
 
 function scriptWhy(name) {
   if (isRuntimeChunk(name)) {
     return "React/Vite runtime file newly referenced from the HTML. Bundlers emit these on a rebuild. It is not a feature page by itself — check JS string / ABI cards for product changes.";
   }
-  if (/statsig|sentry|segment|analytics|gtm-|hotjar|datadog|amplitude/i.test(name)) {
+  if (/posthog|statsig|sentry|segment|analytics|gtm-|hotjar|datadog|amplitude/i.test(name)) {
     return "Third-party analytics/flags bundle. A new hashed filename here is a vendor publish, not holder-rewards UI.";
   }
   if (/dialog|modal|drawer|popover/i.test(name)) {
@@ -829,9 +831,22 @@ function explainDetection(target, d, meta) {
     || d.scripts.removed.length;
   const deployOnly = !meaningful && d.scripts.rotated.length;
   if (!meaningful && !deployOnly) return null;
+  if (deployOnly) return null;
+
+  const added = d.scripts.added || [];
+  if (!productSignal && added.length && added.every((u) => isNoiseChunk(fileName(u)))) {
+    return null;
+  }
 
   const inferred = inferWhy(target, d, meta);
   const intent = intentOf(target, d, inferred);
+  if (
+    !productSignal
+    && (intent.label === "Rebuild" || intent.label === "Tracking update")
+  ) {
+    return null;
+  }
+
   const tags = [];
   tags.push(intent.label.toUpperCase());
   if (d.scripts.added.length || d.scripts.rotated.length || d.buildChanged) tags.push("NEW BUILD");
@@ -978,7 +993,7 @@ export async function runWatch(db, { watches = WATCHES, log = console.log } = {}
 }
 
 /** Rebuild the latest stored detection for a watch target from the live public build. */
-export { looksUi, stringScore, extractQuoted, filterWatchStrings, explainDetection };
+export { looksUi, stringScore, extractQuoted, filterWatchStrings, explainDetection, isNoiseChunk, detectionItems };
 
 export async function enrichLatestWatchStory(db, sourceId) {
   const target = WATCHES.find((w) => w.id === sourceId);
