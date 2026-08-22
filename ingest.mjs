@@ -15,6 +15,7 @@ import {
   upsertStories,
 } from "./db.mjs";
 import { postNewMiaulHits } from "./discord.mjs";
+import { miaulScoreVersion } from "./miaul.mjs";
 
 const UA =
   "NewsTracker/1.0 (localhost RSS reader; +http://127.0.0.1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -25,9 +26,49 @@ const REDDIT_CONCURRENCY = 2;
 const MAX_ITEMS = 40;
 const REDDIT_GAP_MS = 2500;
 const FULL_RESCORE_MS = 30 * 60 * 1000;
+/** Reddit / Cloudflare hosts 403 or 429 often — skip them for a bit instead of every refresh. */
+const BLOCK_BACKOFF_MS = 30 * 60 * 1000;
+
+function skipUntilKey(feedId) {
+  return `feed_skip_until:${feedId}`;
+}
+
+function isFeedOnBackoff(db, feed) {
+  const raw = getMeta(db, skipUntilKey(feed.id));
+  if (!raw) return false;
+  const until = Number(raw);
+  return Number.isFinite(until) && Date.now() < until;
+}
+
+function noteFeedBlock(db, feed, httpStatus) {
+  if (httpStatus !== 403 && httpStatus !== 429) return;
+  setMeta(db, skipUntilKey(feed.id), String(Date.now() + BLOCK_BACKOFF_MS));
+}
+
+function clearFeedBlock(db, feed) {
+  setMeta(db, skipUntilKey(feed.id), "");
+}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function maybeRescoreMiaul(db, { log = console.log } = {}) {
+  const scoreVersion = miaulScoreVersion();
+  const storedVersion = getMeta(db, "miaul_score_version");
+  const lastFull = getMeta(db, "last_full_rescore_at");
+  const versionChanged = storedVersion !== scoreVersion;
+  if (versionChanged) setMeta(db, "last_full_rescore_at", "");
+  const fullDue = versionChanged || !lastFull || Date.now() - Date.parse(lastFull) >= FULL_RESCORE_MS;
+  if (fullDue) {
+    const n = rescoreMiaul(db, { days: 0 });
+    setMeta(db, "last_full_rescore_at", new Date().toISOString());
+    setMeta(db, "miaul_score_version", scoreVersion);
+    log(`full miaul rescore (${versionChanged ? "score-code" : "interval"}) ${n} rows`);
+    return { full: true, reason: versionChanged ? "score-code" : "interval", n, version: scoreVersion };
+  }
+  const n = rescoreMiaul(db, { days: 3 });
+  return { full: false, reason: "recent", n, version: scoreVersion };
 }
 
 function takeNewest(items, n = MAX_ITEMS) {
@@ -97,8 +138,20 @@ export async function runIngest(db, { feeds = FEEDS, log = console.log } = {}) {
   let fail = 0;
 
   const ingestOne = async (feed) => {
+    if (isFeedOnBackoff(db, feed)) {
+      setFeedStatus(db, feed, {
+        ok: false,
+        httpStatus: 403,
+        error: "skipped (403/429 backoff)",
+        itemCount: 0,
+        inserted: 0,
+      });
+      log(`skip ${feed.name.padEnd(22)} 403/429 backoff`);
+      return;
+    }
     try {
       const { httpStatus, items } = await fetchFeed(feed);
+      clearFeedBlock(db, feed);
       const added = upsertStories(db, feed, items);
       inserted += added;
       ok += 1;
@@ -113,6 +166,7 @@ export async function runIngest(db, { feeds = FEEDS, log = console.log } = {}) {
       fail += 1;
       const httpStatus = err.httpStatus ?? null;
       const message = err.name === "TimeoutError" ? "timeout" : err.message || String(err);
+      noteFeedBlock(db, feed, httpStatus);
       setFeedStatus(db, feed, {
         ok: false,
         httpStatus,
@@ -138,14 +192,7 @@ export async function runIngest(db, { feeds = FEEDS, log = console.log } = {}) {
 
   const pruned = pruneOld(db, 14);
   pruneStaleSources(db, [...feeds, ...WATCHES].map((feed) => feed.id));
-  const lastFull = getMeta(db, "last_full_rescore_at");
-  const fullDue = !lastFull || Date.now() - Date.parse(lastFull) >= FULL_RESCORE_MS;
-  if (fullDue) {
-    rescoreMiaul(db, { days: 0 });
-    setMeta(db, "last_full_rescore_at", new Date().toISOString());
-  } else {
-    rescoreMiaul(db, { days: 3 });
-  }
+  maybeRescoreMiaul(db, { log });
   const discord = await postNewMiaulHits(db, { log, since });
   const finishedAt = new Date().toISOString();
   setMeta(db, "last_refresh_at", finishedAt);
