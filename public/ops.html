@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Narrative Hunters · Ops Mesh</title>
+<style>
+  :root {
+    --bg: #05060a;
+    --bg2: #0a0c14;
+    --panel: rgba(12, 14, 24, 0.72);
+    --panel-border: rgba(255, 255, 255, 0.07);
+    --text: #e8ecf8;
+    --muted: #8b93a8;
+    --dim: #5a6278;
+    --red: #ff2d55;
+    --cyan: #00e5ff;
+    --purple: #b24bff;
+    --orange: #ff8a1a;
+    --green: #39ff88;
+    --pink: #ff4fd8;
+    --yellow: #ffe066;
+    --glass: blur(14px);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    overflow: hidden;
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 80% 50% at 50% 40%, rgba(178, 75, 255, 0.07), transparent 60%),
+      radial-gradient(ellipse 40% 30% at 20% 80%, rgba(0, 229, 255, 0.05), transparent 50%),
+      radial-gradient(ellipse 40% 30% at 80% 20%, rgba(255, 45, 85, 0.06), transparent 50%),
+      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+    background-size: auto, auto, auto, 48px 48px, 48px 48px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-rows: 52px 1fr 168px 28px;
+    height: 100vh;
+    min-width: 1180px;
+    gap: 0;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--panel-border);
+    background: rgba(5, 6, 10, 0.85);
+    backdrop-filter: var(--glass);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .brand-mark {
+    width: 28px; height: 28px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, var(--red), var(--purple));
+    box-shadow: 0 0 18px rgba(255, 45, 85, 0.45);
+    position: relative;
+  }
+  .brand-mark::after {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 8px #fff;
+  }
+  .brand h1 {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .brand h1 span { color: var(--muted); font-weight: 500; }
+  .pill-row { display: flex; gap: 8px; align-items: center; }
+  .pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--panel-border);
+    background: rgba(255,255,255,0.03);
+    color: var(--muted);
+  }
+  .pill.live {
+    border-color: rgba(57, 255, 136, 0.35);
+    color: var(--green);
+    box-shadow: 0 0 12px rgba(57, 255, 136, 0.15);
+  }
+  .pill.live::before {
+    content: "";
+    display: inline-block;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    margin-right: 6px;
+    box-shadow: 0 0 8px var(--green);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  .pill.warn {
+    border-color: rgba(255, 138, 26, 0.4);
+    color: var(--orange);
+  }
+  .clock {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--cyan);
+    letter-spacing: 0.06em;
+    text-shadow: 0 0 12px rgba(0, 229, 255, 0.35);
+  }
+
+  /* ── Main 3-col ── */
+  .main {
+    display: grid;
+    grid-template-columns: 260px 1fr 320px;
+    min-height: 0;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    backdrop-filter: var(--glass);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.04);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .panel-hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--panel-border);
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .panel-hd .tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--dim);
+  }
+
+  /* Left agents */
+  .agents { padding: 8px; overflow-y: auto; gap: 6px; display: flex; flex-direction: column; }
+  .agent {
+    display: grid;
+    grid-template-columns: 36px 1fr;
+    gap: 10px;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: rgba(255,255,255,0.015);
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .agent:hover {
+    background: rgba(255,255,255,0.035);
+    border-color: var(--panel-border);
+  }
+  .agent-dot {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    position: relative;
+  }
+  .agent-dot::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 12px;
+    border: 1px solid currentColor;
+    opacity: 0.25;
+  }
+  .agent-meta { min-width: 0; }
+  .agent-name {
+    font-size: 13px;
+    font-weight: 650;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .agent-role {
+    font-size: 10px;
+    color: var(--dim);
+    margin-top: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .agent-status {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bar {
+    margin-top: 6px;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(255,255,255,0.06);
+    overflow: hidden;
+  }
+  .bar > i {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    width: 40%;
+    transition: width 0.6s ease;
+  }
+  .bar.pulse > i { animation: barPulse 2.2s ease-in-out infinite; }
+
+  .c-red { color: var(--red); background: rgba(255,45,85,0.15); box-shadow: 0 0 16px rgba(255,45,85,0.25); }
+  .c-cyan { color: var(--cyan); background: rgba(0,229,255,0.12); box-shadow: 0 0 16px rgba(0,229,255,0.2); }
+  .c-purple { color: var(--purple); background: rgba(178,75,255,0.15); box-shadow: 0 0 16px rgba(178,75,255,0.25); }
+  .c-orange { color: var(--orange); background: rgba(255,138,26,0.14); box-shadow: 0 0 16px rgba(255,138,26,0.22); }
+  .c-green { color: var(--green); background: rgba(57,255,136,0.12); box-shadow: 0 0 16px rgba(57,255,136,0.2); }
+  .c-pink { color: var(--pink); background: rgba(255,79,216,0.12); box-shadow: 0 0 16px rgba(255,79,216,0.2); }
+
+  .f-red { background: linear-gradient(90deg, var(--red), #ff6b8a); }
+  .f-cyan { background: linear-gradient(90deg, var(--cyan), #7af0ff); }
+  .f-purple { background: linear-gradient(90deg, var(--purple), #d08fff); }
+  .f-orange { background: linear-gradient(90deg, var(--orange), #ffb55c); }
+  .f-green { background: linear-gradient(90deg, var(--green), #7dffb0); }
+  .f-pink { background: linear-gradient(90deg, var(--pink), #ff9ae6); }
+
+  /* Center mesh */
+  .mesh-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .mesh-canvas {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+  }
+  .mesh-canvas svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .mesh-stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--panel-border);
+  }
+  .stat {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .stat .k {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .stat .v {
+    font-family: var(--mono);
+    font-size: 16px;
+    margin-top: 2px;
+    color: var(--text);
+  }
+  .stat .v.cyan { color: var(--cyan); }
+  .stat .v.green { color: var(--green); }
+  .stat .v.orange { color: var(--orange); }
+  .stat .v.pink { color: var(--pink); }
+
+  .node-label {
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 650;
+    fill: var(--text);
+    text-anchor: middle;
+    pointer-events: none;
+  }
+  .node-sub {
+    font-family: var(--mono);
+    font-size: 8px;
+    fill: var(--muted);
+    text-anchor: middle;
+    pointer-events: none;
+  }
+  .edge-label {
+    font-family: var(--mono);
+    font-size: 8px;
+    fill: var(--dim);
+    text-anchor: middle;
+    letter-spacing: 0.04em;
+  }
+  .link {
+    fill: none;
+    stroke-width: 1.5;
+    opacity: 0.55;
+  }
+  .pulse-dot {
+    filter: drop-shadow(0 0 4px currentColor);
+  }
+
+  /* Right feed */
+  .feed { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .evt {
+    display: grid;
+    grid-template-columns: 56px 1fr;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border-left: 2px solid var(--dim);
+    background: rgba(255,255,255,0.02);
+    animation: fadeIn 0.35s ease;
+  }
+  .evt .t {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--dim);
+    padding-top: 2px;
+  }
+  .evt .b { font-size: 12px; line-height: 1.35; color: var(--text); }
+  .evt .b .who {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 650;
+    margin-right: 6px;
+  }
+  .evt.red { border-left-color: var(--red); }
+  .evt.cyan { border-left-color: var(--cyan); }
+  .evt.purple { border-left-color: var(--purple); }
+  .evt.orange { border-left-color: var(--orange); }
+  .evt.green { border-left-color: var(--green); }
+  .evt.pink { border-left-color: var(--pink); }
+  .evt .who.red { color: var(--red); }
+  .evt .who.cyan { color: var(--cyan); }
+  .evt .who.purple { color: var(--purple); }
+  .evt .who.orange { color: var(--orange); }
+  .evt .who.green { color: var(--green); }
+  .evt .who.pink { color: var(--pink); }
+
+  /* Bottom strip */
+  .bottom {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1.2fr;
+    gap: 12px;
+    padding: 0 12px 8px;
+    min-height: 0;
+  }
+  .pipeline-stages {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    gap: 4px;
+    flex: 1;
+  }
+  .stage {
+    flex: 1;
+    text-align: center;
+    position: relative;
+  }
+  .stage::after {
+    content: "";
+    position: absolute;
+    top: 10px;
+    left: calc(50% + 22px);
+    right: calc(-50% + 22px);
+    height: 2px;
+    background: linear-gradient(90deg, rgba(0,229,255,0.4), rgba(178,75,255,0.25));
+  }
+  .stage:last-child::after { display: none; }
+  .stage-dot {
+    width: 20px; height: 20px;
+    margin: 0 auto 6px;
+    border-radius: 50%;
+    border: 2px solid var(--cyan);
+    background: rgba(0,229,255,0.12);
+    box-shadow: 0 0 12px rgba(0,229,255,0.3);
+    position: relative;
+    z-index: 1;
+  }
+  .stage.active .stage-dot {
+    background: var(--cyan);
+    box-shadow: 0 0 18px rgba(0,229,255,0.7);
+    animation: blink 1.6s ease-in-out infinite;
+  }
+  .stage.done .stage-dot {
+    border-color: var(--green);
+    background: var(--green);
+    box-shadow: 0 0 12px rgba(57,255,136,0.45);
+  }
+  .stage-name {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .pr-cards {
+    display: flex;
+    gap: 8px;
+    padding: 10px;
+    flex: 1;
+    align-items: stretch;
+  }
+  .pr {
+    flex: 1;
+    border-radius: 10px;
+    border: 1px solid var(--panel-border);
+    background: rgba(255,255,255,0.02);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pr .id {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 650;
+  }
+  .pr .title { font-size: 11px; color: var(--muted); line-height: 1.3; }
+  .pr .badge {
+    margin-top: auto;
+    align-self: flex-start;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .pr.merged .id { color: var(--green); }
+  .pr.merged .badge {
+    color: var(--green);
+    background: rgba(57,255,136,0.12);
+    border: 1px solid rgba(57,255,136,0.3);
+  }
+  .pr.running .id { color: var(--orange); }
+  .pr.running .badge {
+    color: var(--orange);
+    background: rgba(255,138,26,0.12);
+    border: 1px solid rgba(255,138,26,0.35);
+  }
+  .pr.running {
+    border-color: rgba(255,138,26,0.3);
+    box-shadow: 0 0 16px rgba(255,138,26,0.08);
+  }
+
+  .tasks { padding: 8px 10px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+  .task {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--panel-border);
+    font-size: 12px;
+  }
+  .task .chip {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .task .desc { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task .state {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--dim);
+  }
+
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--dim);
+    border-top: 1px solid var(--panel-border);
+    background: rgba(5,6,10,0.9);
+  }
+  footer a { color: var(--cyan); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
+  @keyframes barPulse {
+    0%, 100% { opacity: 0.7; }
+    50% { opacity: 1; }
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <h1>Narrative Hunters <span>· news-tracker · ImPrxy</span></h1>
+    </div>
+    <div class="pill-row">
+      <span class="pill" id="linkPill">API · connecting</span>
+      <span class="pill" id="refreshPill">interval —</span>
+      <span class="pill" id="hostPill">host —</span>
+    </div>
+    <div class="clock" id="clock">--:--:--</div>
+  </header>
+
+  <div class="main">
+    <!-- LEFT: agents -->
+    <aside class="panel">
+      <div class="panel-hd">Agent Mesh <span class="tag">6 nodes</span></div>
+      <div class="agents" id="agents">
+        <div class="agent" data-id="first">
+          <div class="agent-dot c-red">F</div>
+          <div class="agent-meta">
+            <div class="agent-name" style="color:var(--red)">First <span style="font-size:9px;color:var(--dim);font-weight:500">CHIEF</span></div>
+            <div class="agent-role">Coordinator · routes every task</div>
+            <div class="agent-status" id="st-first">dispatching mesh · awaiting Liam on P0</div>
+            <div class="bar pulse"><i class="f-red" style="width:72%"></i></div>
+          </div>
+        </div>
+        <div class="agent" data-id="scout">
+          <div class="agent-dot c-cyan">S</div>
+          <div class="agent-meta">
+            <div class="agent-name" style="color:var(--cyan)">Scout</div>
+            <div class="agent-role">Narrative hunter · Wire + Miaul</div>
+            <div class="agent-status" id="st-scout">sifting Wire → Miaul criteria</div>
+            <div class="bar pulse"><i class="f-cyan" style="width:58%"></i></div>
+          </div>
+        </div>
+        <div class="agent" data-id="optimizer">
+          <div class="agent-dot c-purple">O</div>
+          <div class="agent-meta">
+            <div class="agent-name" style="color:var(--purple)">Optimizer</div>
+            <div class="agent-role">Code PRs · tracker improvements</div>
+            <div class="agent-status" id="st-optimizer">PR3 Watch P0 in flight</div>
+            <div class="bar pulse"><i class="f-purple" style="width:64%"></i></div>
+          </div>
+        </div>
+        <div class="agent" data-id="reach">
+          <div class="agent-dot c-orange">R</div>
+          <div class="agent-meta">
+            <div class="agent-name" style="color:var(--orange)">Reach</div>
+            <div class="agent-role">Source expansion · RSS + social</div>
+            <div class="agent-status" id="st-reach">PR2 feeds MERGED · next batch queued</div>
+            <div class="bar"><i class="f-orange" style="width:35%"></i></div>
+          </div>
+        </div>
+        <div class="agent" data-id="watcher">
+          <div class="agent-dot c-green">W</div>
+          <div class="agent-meta">
+            <div class="agent-name" style="color:var(--green)">Watcher</div>
+            <div class="agent-role">Watch channel · site-diffs</div>
+            <div class="agent-status" id="st-watcher">auditing UI noise · P0 filters</div>
+            <div class="bar pulse"><i class="f-green" style="width:48%"></i></div>
+          </div>
+        </div>
+        <div class="agent" data-id="liam">
+          <div class="agent-dot c-pink">L</div>
+          <div class="agent-meta">
+            <div class="agent-name" style="color:var(--pink)">Liam</div>
+            <div class="agent-role">Human · approvals only</div>
+            <div class="agent-status" id="st-liam">standby · PR3 greenlight pending</div>
+            <div class="bar"><i class="f-pink" style="width:18%"></i></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER: mesh -->
+    <section class="panel mesh-wrap">
+      <div class="panel-hd">
+        Autonomous Agent Mesh
+        <span class="tag" id="criteriaTag">animals · rare AI · Elon · odd</span>
+      </div>
+      <div class="mesh-canvas">
+        <svg id="mesh" viewBox="0 0 800 420" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <filter id="glow"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <radialGradient id="gRed" cx="50%" cy="50%"><stop offset="0%" stop-color="#ff2d55"/><stop offset="100%" stop-color="#ff2d5500"/></radialGradient>
+            <radialGradient id="gCyan" cx="50%" cy="50%"><stop offset="0%" stop-color="#00e5ff"/><stop offset="100%" stop-color="#00e5ff00"/></radialGradient>
+            <radialGradient id="gPur" cx="50%" cy="50%"><stop offset="0%" stop-color="#b24bff"/><stop offset="100%" stop-color="#b24bff00"/></radialGradient>
+            <radialGradient id="gOrg" cx="50%" cy="50%"><stop offset="0%" stop-color="#ff8a1a"/><stop offset="100%" stop-color="#ff8a1a00"/></radialGradient>
+            <radialGradient id="gGrn" cx="50%" cy="50%"><stop offset="0%" stop-color="#39ff88"/><stop offset="100%" stop-color="#39ff8800"/></radialGradient>
+            <radialGradient id="gPnk" cx="50%" cy="50%"><stop offset="0%" stop-color="#ff4fd8"/><stop offset="100%" stop-color="#ff4fd800"/></radialGradient>
+          </defs>
+          <!-- links drawn by JS -->
+          <g id="links"></g>
+          <g id="pulses"></g>
+          <g id="nodes"></g>
+        </svg>
+      </div>
+      <div class="mesh-stats">
+        <div class="stat"><div class="k">Stories</div><div class="v cyan" id="statStories">—</div></div>
+        <div class="stat"><div class="k">Miaul</div><div class="v pink" id="statMiaul">—</div></div>
+        <div class="stat"><div class="k">Watch</div><div class="v green" id="statWatch">—</div></div>
+        <div class="stat"><div class="k">Feeds OK</div><div class="v orange" id="statFeeds">—</div></div>
+      </div>
+    </section>
+
+    <!-- RIGHT: feed -->
+    <aside class="panel">
+      <div class="panel-hd">Live Activity <span class="tag" id="feedTag">seeded + live</span></div>
+      <div class="feed" id="feed"></div>
+    </aside>
+  </div>
+
+  <div class="bottom">
+    <div class="panel">
+      <div class="panel-hd">Pipeline <span class="tag">intake → ship</span></div>
+      <div class="pipeline-stages">
+        <div class="stage done"><div class="stage-dot"></div><div class="stage-name">Intake</div></div>
+        <div class="stage done"><div class="stage-dot"></div><div class="stage-name">Plan</div></div>
+        <div class="stage done"><div class="stage-dot"></div><div class="stage-name">Dispatch</div></div>
+        <div class="stage active"><div class="stage-dot"></div><div class="stage-name">Execute</div></div>
+        <div class="stage"><div class="stage-dot"></div><div class="stage-name">Review</div></div>
+        <div class="stage"><div class="stage-dot"></div><div class="stage-name">Ship</div></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-hd">PR Queue <span class="tag">news-tracker</span></div>
+      <div class="pr-cards">
+        <div class="pr merged">
+          <div class="id">PR1</div>
+          <div class="title">Miaul / Discord post path</div>
+          <div class="badge">merged</div>
+        </div>
+        <div class="pr merged">
+          <div class="id">PR2</div>
+          <div class="title">Reach ship-first feeds</div>
+          <div class="badge">merged</div>
+        </div>
+        <div class="pr running">
+          <div class="id">PR3</div>
+          <div class="title">Watch P0 · looksUi + filters</div>
+          <div class="badge">in flight</div>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-hd">Tasks In Flight <span class="tag">4 active</span></div>
+      <div class="tasks" id="tasks">
+        <div class="task">
+          <span class="chip" style="color:var(--cyan);background:rgba(0,229,255,0.12)">Scout</span>
+          <span class="desc">Sift Wire → Miaul (animals / rare AI / Elon / odd)</span>
+          <span class="state">running</span>
+        </div>
+        <div class="task">
+          <span class="chip" style="color:var(--orange);background:rgba(255,138,26,0.12)">Reach</span>
+          <span class="desc">Expand RSS + social research sources</span>
+          <span class="state">queued</span>
+        </div>
+        <div class="task">
+          <span class="chip" style="color:var(--green);background:rgba(57,255,136,0.12)">Watch</span>
+          <span class="desc">Audit site-diffs · drop UI noise</span>
+          <span class="state">running</span>
+        </div>
+        <div class="task">
+          <span class="chip" style="color:var(--purple);background:rgba(178,75,255,0.12)">Opt</span>
+          <span class="desc">PR3 Watch P0 · looksUi + apostrophe filter</span>
+          <span class="state">in flight</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <span>Local ops view · served from news-tracker</span>
+    <span><a href="https://github.com/ImPrxy/news-tracker" target="_blank" rel="noopener">github.com/ImPrxy/news-tracker</a> · Wire · Miaul · Watch</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ── Clock (Australia/Perth) ── */
+  const clockEl = document.getElementById("clock");
+  function tickClock() {
+    try {
+      clockEl.textContent = new Intl.DateTimeFormat("en-AU", {
+        timeZone: "Australia/Perth",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+        hour12: false
+      }).format(new Date()) + " PT";
+    } catch (_) {
+      clockEl.textContent = new Date().toLocaleTimeString() + " local";
+    }
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  /* ── Mesh graph ── */
+  const NODES = [
+    { id: "first",     x: 400, y: 175, r: 34, color: "#ff2d55", glow: "url(#gRed)", label: "FIRST",  sub: "CHIEF" },
+    { id: "scout",     x: 175, y: 110, r: 24, color: "#00e5ff", glow: "url(#gCyan)", label: "SCOUT",  sub: "briefs" },
+    { id: "optimizer", x: 625, y: 110, r: 24, color: "#b24bff", glow: "url(#gPur)",  label: "OPT",    sub: "PRs" },
+    { id: "reach",     x: 145, y: 280, r: 22, color: "#ff8a1a", glow: "url(#gOrg)",  label: "REACH",  sub: "sources" },
+    { id: "watcher",   x: 655, y: 280, r: 22, color: "#39ff88", glow: "url(#gGrn)",  label: "WATCH",  sub: "diffs" },
+    { id: "liam",      x: 400, y: 355, r: 22, color: "#ff4fd8", glow: "url(#gPnk)",  label: "LIAM",   sub: "approvals" }
+  ];
+  const EDGES = [
+    { from: "first", to: "scout",     label: "briefs",    color: "#00e5ff" },
+    { from: "first", to: "optimizer", label: "PRs",       color: "#b24bff" },
+    { from: "first", to: "reach",     label: "sources",   color: "#ff8a1a" },
+    { from: "first", to: "watcher",   label: "diffs",     color: "#39ff88" },
+    { from: "first", to: "liam",      label: "approvals", color: "#ff4fd8" },
+    { from: "scout", to: "reach",     label: "expand",    color: "#5a6278" },
+    { from: "watcher", to: "optimizer", label: "P0",      color: "#5a6278" }
+  ];
+
+  const byId = Object.fromEntries(NODES.map(n => [n.id, n]));
+  const linksG = document.getElementById("links");
+  const pulsesG = document.getElementById("pulses");
+  const nodesG = document.getElementById("nodes");
+
+  function mid(a, b, t) {
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  }
+
+  EDGES.forEach((e, i) => {
+    const a = byId[e.from], b = byId[e.to];
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    const cx = (a.x + b.x) / 2 + (a.y === b.y ? 0 : (b.x > a.x ? -18 : 18));
+    const cy = (a.y + b.y) / 2 - 20;
+    const d = `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
+    path.setAttribute("d", d);
+    path.setAttribute("class", "link");
+    path.setAttribute("stroke", e.color);
+    path.setAttribute("id", "edge-" + i);
+    linksG.appendChild(path);
+
+    const m = mid(a, b, 0.5);
+    const lab = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    lab.setAttribute("x", (a.x + b.x) / 2);
+    lab.setAttribute("y", (a.y + b.y) / 2 - 8);
+    lab.setAttribute("class", "edge-label");
+    lab.textContent = e.label;
+    linksG.appendChild(lab);
+
+    // pulse dots along path
+    for (let p = 0; p < 2; p++) {
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("r", 2.5);
+      dot.setAttribute("fill", e.color);
+      dot.setAttribute("class", "pulse-dot");
+      dot.style.color = e.color;
+      pulsesG.appendChild(dot);
+      animateAlong(dot, path, 2.8 + i * 0.35 + p * 1.4, p * 0.5);
+    }
+  });
+
+  function animateAlong(dot, path, duration, delay) {
+    const len = path.getTotalLength();
+    let start = null;
+    function frame(ts) {
+      if (!start) start = ts + delay * 1000;
+      if (ts < start) { requestAnimationFrame(frame); return; }
+      const t = ((ts - start) / 1000) % duration;
+      const pt = path.getPointAtLength((t / duration) * len);
+      dot.setAttribute("cx", pt.x);
+      dot.setAttribute("cy", pt.y);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  NODES.forEach(n => {
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    const halo = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    halo.setAttribute("cx", n.x); halo.setAttribute("cy", n.y);
+    halo.setAttribute("r", n.r + 18);
+    halo.setAttribute("fill", n.glow);
+    g.appendChild(halo);
+
+    const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    ring.setAttribute("cx", n.x); ring.setAttribute("cy", n.y);
+    ring.setAttribute("r", n.r + 4);
+    ring.setAttribute("fill", "none");
+    ring.setAttribute("stroke", n.color);
+    ring.setAttribute("stroke-opacity", "0.35");
+    ring.setAttribute("stroke-width", "1");
+    g.appendChild(ring);
+
+    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c.setAttribute("cx", n.x); c.setAttribute("cy", n.y);
+    c.setAttribute("r", n.r);
+    c.setAttribute("fill", "#0a0c14");
+    c.setAttribute("stroke", n.color);
+    c.setAttribute("stroke-width", n.id === "first" ? "2.5" : "1.8");
+    c.setAttribute("filter", "url(#glow)");
+    g.appendChild(c);
+
+    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    label.setAttribute("x", n.x);
+    label.setAttribute("y", n.y - 2);
+    label.setAttribute("class", "node-label");
+    label.textContent = n.label;
+    g.appendChild(label);
+
+    const sub = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    sub.setAttribute("x", n.x);
+    sub.setAttribute("y", n.y + 11);
+    sub.setAttribute("class", "node-sub");
+    sub.textContent = n.sub;
+    g.appendChild(sub);
+
+    nodesG.appendChild(g);
+  });
+
+  /* ── Activity feed ── */
+  const feedEl = document.getElementById("feed");
+  const seed = [
+    { who: "Optimizer", color: "purple", msg: "PR1 Miaul/Discord MERGED · post path live" },
+    { who: "Reach",     color: "orange", msg: "PR2 ship-first feeds MERGED · source expand landed" },
+    { who: "First",     color: "red",    msg: "routed Watch P0 → Optimizer · awaiting Liam greenlight" },
+    { who: "Scout",     color: "cyan",   msg: "Wire pass · keep: named animals + Elon cos · ignore: generic" },
+    { who: "Watcher",   color: "green",  msg: "audit: Pump.fun UI copy flagged · looksUi noise" },
+    { who: "Optimizer", color: "purple", msg: "PR3 Watch P0 in flight · apostrophe-fragment filter" },
+    { who: "Scout",     color: "cyan",   msg: "Miaul sift · criteria: rare/viral AI · odd/strange" },
+    { who: "Reach",     color: "orange", msg: "batch queued · RSS + social research next" },
+    { who: "Liam",      color: "pink",   msg: "approvals only · standby on PR3" },
+    { who: "First",     color: "red",    msg: "mesh healthy · Execute stage active" }
+  ];
+
+  function fmtTime(d) {
+    try {
+      return new Intl.DateTimeFormat("en-AU", {
+        timeZone: "Australia/Perth",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+      }).format(d);
+    } catch (_) {
+      return d.toLocaleTimeString();
+    }
+  }
+
+  function pushEvent(evt, prepend) {
+    const row = document.createElement("div");
+    row.className = "evt " + (evt.color || "");
+    const t = document.createElement("div");
+    t.className = "t";
+    t.textContent = evt.t || fmtTime(new Date());
+    const b = document.createElement("div");
+    b.className = "b";
+    b.innerHTML = '<span class="who ' + (evt.color || "") + '">' + escapeHtml(evt.who) + "</span>" + escapeHtml(evt.msg);
+    row.appendChild(t);
+    row.appendChild(b);
+    if (prepend) feedEl.insertBefore(row, feedEl.firstChild);
+    else feedEl.appendChild(row);
+    while (feedEl.children.length > 60) feedEl.removeChild(feedEl.lastChild);
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  }
+
+  // seed with staggered past times
+  seed.forEach((s, i) => {
+    const d = new Date(Date.now() - (seed.length - i) * 47000);
+    pushEvent({ who: s.who, color: s.color, msg: s.msg, t: fmtTime(d) }, false);
+  });
+
+  /* ── Live tracker status ── */
+  const linkPill = document.getElementById("linkPill");
+  const refreshPill = document.getElementById("refreshPill");
+  const hostPill = document.getElementById("hostPill");
+  let lastFingerprint = "";
+  let pollOk = false;
+  let sseOk = false;
+
+  function setLinkState() {
+    if (sseOk || pollOk) {
+      linkPill.className = "pill live";
+      linkPill.textContent = sseOk ? "SSE · live" : "poll · live";
+    } else {
+      linkPill.className = "pill warn";
+      linkPill.textContent = "API · offline";
+    }
+  }
+
+  function num(v) {
+    if (v == null) return null;
+    if (typeof v === "number") return v;
+    if (typeof v === "object") {
+      if (typeof v.count === "number") return v.count;
+      if (typeof v.total === "number") return v.total;
+      if (typeof v.n === "number") return v.n;
+    }
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function applyStatus(data) {
+    if (!data || typeof data !== "object") return;
+    pollOk = true;
+    setLinkState();
+
+    const stories = num(data.stories) ?? num(data.storyCount) ?? num(data.totals && data.totals.stories);
+    const miaul = num(data.miaul) ?? num(data.miaulCount) ?? num(data.totals && data.totals.miaul);
+    const watch = num(data.watch) ?? num(data.watchCount) ?? num(data.totals && data.totals.watch);
+
+    let ok = null, fail = null;
+    if (data.ok != null && data.fail != null) {
+      ok = num(data.ok); fail = num(data.fail);
+    } else if (data.feeds) {
+      ok = num(data.feeds.ok); fail = num(data.feeds.fail);
+    } else if (Array.isArray(data.sources)) {
+      ok = data.sources.filter(s => s.ok).length;
+      fail = data.sources.length - ok;
+    }
+
+    if (stories != null) document.getElementById("statStories").textContent = stories.toLocaleString();
+    if (miaul != null) document.getElementById("statMiaul").textContent = miaul.toLocaleString();
+    if (watch != null) document.getElementById("statWatch").textContent = watch.toLocaleString();
+    if (ok != null) {
+      document.getElementById("statFeeds").textContent =
+        fail != null ? ok + " / " + (ok + fail) : String(ok);
+    }
+
+    if (data.intervalMs) {
+      refreshPill.textContent = "interval " + Math.round(data.intervalMs / 1000) + "s";
+    }
+    if (data.host) hostPill.textContent = "host " + data.host;
+
+    const refreshing = !!data.refreshing;
+    document.getElementById("st-scout").textContent = refreshing
+      ? "refresh in flight · Wire+Miaul"
+      : "sifting Wire → Miaul criteria";
+
+    if (data.lastError) {
+      document.getElementById("st-first").textContent = "lastError · see feed";
+    }
+
+    const fp = JSON.stringify({
+      stories, miaul, watch, ok, fail,
+      refreshing,
+      summary: data.lastSummary || null,
+      err: data.lastError || null,
+      discord: data.discord || null
+    });
+    if (fp !== lastFingerprint) {
+      lastFingerprint = fp;
+      if (data.lastSummary) {
+        pushEvent({ who: "Tracker", color: "cyan", msg: String(data.lastSummary).slice(0, 140) }, true);
+      }
+      if (data.lastError) {
+        pushEvent({ who: "Tracker", color: "orange", msg: "error · " + String(data.lastError).slice(0, 120) }, true);
+      }
+      if (refreshing) {
+        pushEvent({ who: "Scout", color: "cyan", msg: "refresh cycle started" }, true);
+      }
+      if (data.discord && (data.discord.posted || data.discord.last)) {
+        pushEvent({ who: "Scout", color: "cyan", msg: "Discord · " + String(data.discord.posted || data.discord.last).slice(0, 100) }, true);
+      }
+      // light agent bar nudges from live counts
+      nudgeBars(ok, fail, refreshing);
+    }
+  }
+
+  function nudgeBars(ok, fail, refreshing) {
+    const setW = (sel, pct, pulse) => {
+      const el = document.querySelector(sel);
+      if (!el) return;
+      el.style.width = Math.max(8, Math.min(92, pct)) + "%";
+      const bar = el.parentElement;
+      if (pulse) bar.classList.add("pulse"); else bar.classList.remove("pulse");
+    };
+    if (ok != null && fail != null) {
+      const total = ok + fail || 1;
+      setW("#agents [data-id=reach] .bar > i", (ok / total) * 100, fail > 0);
+      document.getElementById("st-reach").textContent =
+        "feeds " + ok + " ok · " + fail + " fail · expand queued";
+    }
+    setW("#agents [data-id=scout] .bar > i", refreshing ? 78 : 55, true);
+    setW("#agents [data-id=watcher] .bar > i", 48, true);
+  }
+
+  async function pollStatus() {
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      applyStatus(data);
+    } catch (err) {
+      pollOk = false;
+      setLinkState();
+    }
+  }
+
+  async function pollStoriesHint() {
+    try {
+      const res = await fetch("/api/stories?channel=miaul&limit=3", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (data.stories || data.items || []);
+      if (!list.length) return;
+      const top = list[0];
+      const title = top.title || top.headline || top.name;
+      if (title) {
+        pushEvent({
+          who: "Miaul",
+          color: "pink",
+          msg: "latest · " + String(title).slice(0, 110)
+        }, true);
+      }
+    } catch (_) { /* optional */ }
+  }
+
+  /* SSE */
+  function startSSE() {
+    if (typeof EventSource === "undefined") return;
+    try {
+      const es = new EventSource("/api/events");
+      es.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          sseOk = true;
+          setLinkState();
+          applyStatus(data);
+        } catch (_) {}
+      };
+      es.onerror = () => {
+        sseOk = false;
+        setLinkState();
+        // keep polling as fallback; EventSource auto-retries
+      };
+      es.onopen = () => {
+        sseOk = true;
+        setLinkState();
+      };
+    } catch (_) {}
+  }
+
+  // boot
+  pollStatus();
+  setTimeout(pollStoriesHint, 1200);
+  setInterval(pollStatus, 4000);
+  setInterval(pollStoriesHint, 45000);
+  startSSE();
+
+  // gentle seed rotation so offline still feels alive
+  const ambient = [
+    { who: "Scout", color: "cyan", msg: "criteria pass · named animals / rare AI / Elon / odd" },
+    { who: "Watcher", color: "green", msg: "site-diff scan tick · allowlist crawl" },
+    { who: "First", color: "red", msg: "heartbeat · routes every task" },
+    { who: "Reach", color: "orange", msg: "source research idle · waiting next batch" }
+  ];
+  let ai = 0;
+  setInterval(() => {
+    if (pollOk || sseOk) return; // only ambient when offline
+    const a = ambient[ai++ % ambient.length];
+    pushEvent(a, true);
+  }, 18000);
+})();
+</script>
+</body>
+</html>
