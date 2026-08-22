@@ -35,6 +35,8 @@ const ROBOTS_META = /index,\s*follow|max-image-preview|max-snippet|max-video-pre
 const TRUNCATED_CONTRACTION = /\b(couldn|don|won|haven|didn|isn|wouldn|can|won)\s*$/i;
 const KEYBOARD_ONLY = /^(ArrowUp|ArrowDown|PageUp|PageDown|NumLock|Enter|Escape)$/;
 const CLASS_TOKEN_SOUP = /[a-z]+-[a-z]+-[a-z]+/;
+const PUMP_MEME_IGNORE =
+  /green candles|you sell you|dearest allie|bro the cat|solanacat|shoebill|wallahi|retarded by solana|best thesis|jimothy/i;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -147,6 +149,38 @@ function extractScriptUrls(html, pageUrl) {
   return ranked.map((x) => x.url);
 }
 
+function reHit(re, s) {
+  if (!re) return false;
+  re.lastIndex = 0;
+  return re.test(s);
+}
+
+function scriptSeeds(urls, target) {
+  if (!target?.preferMainBundles && target?.group !== "noisy") return urls;
+  const main = urls.filter((u) => /index|main|app/i.test(u));
+  return main.length ? main : urls;
+}
+
+function scriptCap(target) {
+  if (Number.isFinite(target?.maxScripts) && target.maxScripts > 0) return target.maxScripts;
+  return target?.group === "named" ? MAX_SCRIPTS : MAX_SCRIPTS_GOV;
+}
+
+function shouldFollowImports(target) {
+  if (typeof target?.followImports === "boolean") return target.followImports;
+  return target?.group === "named";
+}
+
+/** Keep allowlisted product copy; drop Pump meme evidence everywhere. */
+function filterWatchStrings(target, strings) {
+  return (strings || []).filter((s) => {
+    if (reHit(PUMP_MEME_IGNORE, s)) return false;
+    if (reHit(target?.stringIgnoreRe, s)) return false;
+    if (target?.stringAllowRe && !reHit(target.stringAllowRe, s)) return false;
+    return true;
+  });
+}
+
 function looksUi(s) {
   if (BOILER.test(s)) return false;
   if (!/[a-zA-Z]/.test(s)) return false;
@@ -160,6 +194,7 @@ function looksUi(s) {
   if (FRAMEWORK_DEVTOOLS.test(s) || KEYBOARD_ONLY.test(s)) return false;
   if (ROBOTS_META.test(s)) return false;
   if (TRUNCATED_CONTRACTION.test(s) || /[A-Za-z]['’]\s*$/.test(s)) return false;
+  if (PUMP_MEME_IGNORE.test(s)) return false;
   const spaces = (s.match(/ /g) || []).length;
   const score = stringScore(s);
   // Product sentence: ≥2 spaces and not class-token soup, unless the copy itself is a scored product phrase.
@@ -382,13 +417,13 @@ async function scanTarget(target) {
     }
   }
 
-  const scripts = extractScriptUrls(page.text, target.url);
-  const cap = target.group === "named" ? MAX_SCRIPTS : MAX_SCRIPTS_GOV;
+  const scripts = scriptSeeds(extractScriptUrls(page.text, target.url), target);
+  const cap = scriptCap(target);
   const bundles = await crawlScripts(
     target.url,
     scripts.slice(0, cap),
     cap,
-    target.group === "named"
+    shouldFollowImports(target)
   );
   for (const b of bundles) {
     quoted.push(...b.strings);
@@ -781,10 +816,15 @@ function buildEvidence(target, d, meta) {
 }
 
 function explainDetection(target, d, meta) {
-  const meaningful =
+  const productSignal =
     d.newStrings.length
     || d.newAbi.length
-    || d.signalChanges.length
+    || d.signalChanges.length;
+  // Noisy targets (Pump): never alert on raw meme copy or script churn alone.
+  if (target.group === "noisy" && !productSignal) return null;
+
+  const meaningful =
+    productSignal
     || d.scripts.added.length
     || d.scripts.removed.length;
   const deployOnly = !meaningful && d.scripts.rotated.length;
@@ -846,7 +886,7 @@ async function watchOne(db, target, log) {
   const seen = new Set(prev?.seen || []);
   const isBaseline = !prev;
 
-  const keptStrings = scan.strings.filter((s) => looksUi(s));
+  const keptStrings = filterWatchStrings(target, scan.strings.filter((s) => looksUi(s)));
   const newStrings = isBaseline ? [] : keptStrings.filter((s) => !seen.has(s)).slice(0, 24);
   const goneStrings = isBaseline ? [] : (prev?.lastStrings || []).filter((s) => !keptStrings.includes(s)).slice(0, 12);
   const prevAbi = new Set(prev?.abi || []);
@@ -938,7 +978,7 @@ export async function runWatch(db, { watches = WATCHES, log = console.log } = {}
 }
 
 /** Rebuild the latest stored detection for a watch target from the live public build. */
-export { looksUi, stringScore, extractQuoted };
+export { looksUi, stringScore, extractQuoted, filterWatchStrings, explainDetection };
 
 export async function enrichLatestWatchStory(db, sourceId) {
   const target = WATCHES.find((w) => w.id === sourceId);
