@@ -5,11 +5,17 @@
 import { createHash } from "node:crypto";
 import { stripHtml } from "./parse.mjs";
 import { WATCHES } from "./watches.mjs";
-import { getWatchState, setWatchState, setFeedStatus, upsertStories } from "./db.mjs";
+import { getWatchState, setWatchState, setFeedStatus, upsertStories, getMeta, setMeta } from "./db.mjs";
 
 const UA =
-  "NewsTracker/1.0 (localhost RSS reader; +http://127.0.0.1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const SEC_CH_UA = `"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"`;
+const HTML_ACCEPT =
+  "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8";
 const TIMEOUT_MS = 12_000;
+const BACKOFF_MIN_MS = 15 * 60 * 1000;
+const BACKOFF_MAX_MS = 30 * 60 * 1000;
+const BACKOFF_CAP_MS = 2 * 60 * 60 * 1000;
 const MAX_HTML = 2_000_000;
 const MAX_SCRIPT = 1_500_000;
 const MAX_SCRIPTS = 16;
@@ -84,19 +90,98 @@ function sameSite(pageUrl, raw) {
 }
 
 function isChallenge(html, status) {
-  if (status === 401 || status === 407) return true;
-  return /just a moment|cf-browser-verification|attention required|enable javascript and cookies/i.test(html);
+  if (status === 401 || status === 403 || status === 407) return true;
+  return /just a moment|cf-browser-verification|cf-challenge|attention required|enable javascript and cookies|pardon our interruption|checking your browser|verify you are (a )?human|why have i been blocked|<title>[^<]*(access denied|attention required|just a moment)/i.test(html || "");
 }
 
-async function fetchText(url, maxBytes, accept) {
+function isBlockedError(err) {
+  if (!err) return false;
+  if (err.blocked) return true;
+  if (err.httpStatus === 403) return true;
+  return /blocked|challenge/i.test(String(err.message || ""));
+}
+
+function browserHeaders({ accept, dest = "document", referer } = {}) {
+  const navigate = dest === "document";
+  const headers = {
+    "User-Agent": UA,
+    Accept: accept,
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "max-age=0",
+    "Sec-CH-UA": SEC_CH_UA,
+    "Sec-CH-UA-Mobile": "?0",
+    "Sec-CH-UA-Platform": '"Windows"',
+    "Sec-Fetch-Dest": dest,
+    "Sec-Fetch-Mode": navigate ? "navigate" : "no-cors",
+    "Sec-Fetch-Site": navigate ? "none" : "same-origin",
+  };
+  if (navigate) {
+    headers["Upgrade-Insecure-Requests"] = "1";
+    headers["Sec-Fetch-User"] = "?1";
+  }
+  if (referer) headers.Referer = referer;
+  return headers;
+}
+
+function backoffMetaKey(sourceId) {
+  return `watch_backoff:${sourceId}`;
+}
+
+function readWatchBackoff(db, sourceId) {
+  try {
+    const raw = getMeta(db, backoffMetaKey(sourceId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function watchNextOkAt(db, sourceId) {
+  const rec = readWatchBackoff(db, sourceId);
+  return rec?.next_ok_at || null;
+}
+
+function nextBackoffMs(prevMs) {
+  const prior = Number(prevMs) || 0;
+  if (prior > 0) return Math.min(prior * 2, BACKOFF_CAP_MS);
+  return BACKOFF_MIN_MS + Math.floor(Math.random() * (BACKOFF_MAX_MS - BACKOFF_MIN_MS + 1));
+}
+
+function persistWatchBackoff(db, sourceId) {
+  const prev = readWatchBackoff(db, sourceId);
+  const backoffMs = nextBackoffMs(prev?.backoff_ms);
+  const rec = {
+    next_ok_at: new Date(Date.now() + backoffMs).toISOString(),
+    backoff_ms: backoffMs,
+  };
+  setMeta(db, backoffMetaKey(sourceId), JSON.stringify(rec));
+  return rec;
+}
+
+function clearWatchBackoff(db, sourceId) {
+  setMeta(db, backoffMetaKey(sourceId), "");
+}
+
+function blockedError(message, status, html) {
+  const err = new Error(message);
+  err.httpStatus = status ?? null;
+  err.blocked = true;
+  if (html) err.bodyPreview = html.slice(0, 180);
+  return err;
+}
+
+async function fetchText(url, maxBytes, accept, opts = {}) {
   const res = await fetch(url, {
     redirect: "follow",
     signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: {
-      "User-Agent": UA,
-      Accept: accept,
-      "Accept-Language": "en-US,en;q=0.8",
-    },
+    headers: browserHeaders({
+      accept,
+      dest: opts.dest || "document",
+      referer: opts.referer,
+    }),
   });
   const buf = await res.arrayBuffer();
   if (buf.byteLength > maxBytes) throw new Error("body too large");
@@ -348,7 +433,7 @@ async function crawlScripts(pageUrl, seedUrls, cap = MAX_SCRIPTS, followImports 
     const results = await mapPool(batch, SCRIPT_CONCURRENCY, async (url) => {
       const t0 = Date.now();
       try {
-        const js = await fetchText(url, MAX_SCRIPT, "*/*");
+        const js = await fetchText(url, MAX_SCRIPT, "*/*", { dest: "script", referer: pageUrl });
         if (js.status >= 400) return null;
         return {
           url,
@@ -377,16 +462,17 @@ async function crawlScripts(pageUrl, seedUrls, cap = MAX_SCRIPTS, followImports 
 
 async function scanTarget(target) {
   const t0 = Date.now();
-  const page = await fetchText(target.url, MAX_HTML, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8");
+  const page = await fetchText(target.url, MAX_HTML, HTML_ACCEPT);
   if (!page.status || page.status >= 400) {
+    if (page.status === 403 || isChallenge(page.text, page.status)) {
+      throw blockedError(`HTTP ${page.status}`, page.status, page.text);
+    }
     const err = new Error(`HTTP ${page.status}`);
     err.httpStatus = page.status;
     throw err;
   }
   if (isChallenge(page.text, page.status)) {
-    const err = new Error("blocked (challenge page)");
-    err.httpStatus = page.status;
-    throw err;
+    throw blockedError("blocked (challenge page)", page.status, page.text);
   }
 
   const htmlSignals = extractHtmlSignals(page.text);
@@ -971,21 +1057,32 @@ export async function runWatch(db, { watches = WATCHES, log = console.log } = {}
   let ok = 0;
   let fail = 0;
   await mapPool(watches, CONCURRENCY, async (target) => {
+    const nextOkAt = watchNextOkAt(db, target.id);
+    if (nextOkAt && Date.parse(nextOkAt) > Date.now()) {
+      log(`skip ${target.name.padEnd(22)} backoff until ${nextOkAt}`);
+      return;
+    }
     try {
       inserted += await watchOne(db, target, log);
+      clearWatchBackoff(db, target.id);
       ok += 1;
     } catch (err) {
       fail += 1;
       const httpStatus = err.httpStatus ?? null;
       const message = err.name === "TimeoutError" ? "timeout" : err.message || String(err);
+      let error = message;
+      if (isBlockedError(err)) {
+        const rec = persistWatchBackoff(db, target.id);
+        error = `${message}; next_ok_at ${rec.next_ok_at}`;
+      }
       setFeedStatus(db, target, {
         ok: false,
         httpStatus,
-        error: message,
+        error,
         itemCount: 0,
         inserted: 0,
       });
-      log(`err ${target.name.padEnd(22)} ${message}`);
+      log(`err ${target.name.padEnd(22)} ${error}`);
     }
     await sleep(200);
   });
@@ -993,7 +1090,23 @@ export async function runWatch(db, { watches = WATCHES, log = console.log } = {}
 }
 
 /** Rebuild the latest stored detection for a watch target from the live public build. */
-export { looksUi, stringScore, extractQuoted, filterWatchStrings, explainDetection, isNoiseChunk, detectionItems };
+export {
+  looksUi,
+  stringScore,
+  extractQuoted,
+  filterWatchStrings,
+  explainDetection,
+  isNoiseChunk,
+  detectionItems,
+  isChallenge,
+  isBlockedError,
+  browserHeaders,
+  nextBackoffMs,
+  persistWatchBackoff,
+  readWatchBackoff,
+  clearWatchBackoff,
+  watchNextOkAt,
+};
 
 export async function enrichLatestWatchStory(db, sourceId) {
   const target = WATCHES.find((w) => w.id === sourceId);
