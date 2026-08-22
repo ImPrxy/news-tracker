@@ -24,6 +24,20 @@ const SKIP_HOST =
 const BOILER =
   /^(accept all|reject all|cookie settings|privacy policy|terms of (use|service)|sign in|log in|subscribe|search|close|menu|home)$/i;
 
+/** CSS class tokens and selector crumbs — not English periods (keep NASA / Neuralink copy). */
+const CSS_ISH =
+  /menu-item|sqs-block|field--name|views-|block-views|usa-link|SocialLinks-link|gsap-marker|ui-datepicker|display-block|settings-tray/;
+const CSS_SELECTOR_MARK = /^[.#]|(?:^|[\s,])[.#][a-zA-Z_-]/;
+const CSS_SELECTOR_LIST = /,.*\{| , \.|^[.#a-z].*,\s*[.#a-z]/;
+const FRAMEWORK_DEVTOOLS =
+  /ArrowUp|PageUp|NumLock|@@toPrimitive|Invalid XML|once ID must|Element not found|Failed to parse import map|hydratefallback|reactrouter\.com|Sidecar:|is invalid for option|Invalid string\. Length/;
+const ROBOTS_META = /index,\s*follow|max-image-preview|max-snippet|max-video-preview/;
+const TRUNCATED_CONTRACTION = /\b(couldn|don|won|haven|didn|isn|wouldn|can|won)\s*$/i;
+const KEYBOARD_ONLY = /^(ArrowUp|ArrowDown|PageUp|PageDown|NumLock|Enter|Escape)$/;
+const CLASS_TOKEN_SOUP = /[a-z]+-[a-z]+-[a-z]+/;
+const PUMP_MEME_IGNORE =
+  /green candles|you sell you|dearest allie|bro the cat|solanacat|shoebill|wallahi|retarded by solana|best thesis|jimothy/i;
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -135,6 +149,38 @@ function extractScriptUrls(html, pageUrl) {
   return ranked.map((x) => x.url);
 }
 
+function reHit(re, s) {
+  if (!re) return false;
+  re.lastIndex = 0;
+  return re.test(s);
+}
+
+function scriptSeeds(urls, target) {
+  if (!target?.preferMainBundles && target?.group !== "noisy") return urls;
+  const main = urls.filter((u) => /index|main|app/i.test(u));
+  return main.length ? main : urls;
+}
+
+function scriptCap(target) {
+  if (Number.isFinite(target?.maxScripts) && target.maxScripts > 0) return target.maxScripts;
+  return target?.group === "named" ? MAX_SCRIPTS : MAX_SCRIPTS_GOV;
+}
+
+function shouldFollowImports(target) {
+  if (typeof target?.followImports === "boolean") return target.followImports;
+  return target?.group === "named";
+}
+
+/** Keep allowlisted product copy; drop Pump meme evidence everywhere. */
+function filterWatchStrings(target, strings) {
+  return (strings || []).filter((s) => {
+    if (reHit(PUMP_MEME_IGNORE, s)) return false;
+    if (reHit(target?.stringIgnoreRe, s)) return false;
+    if (target?.stringAllowRe && !reHit(target.stringAllowRe, s)) return false;
+    return true;
+  });
+}
+
 function looksUi(s) {
   if (BOILER.test(s)) return false;
   if (!/[a-zA-Z]/.test(s)) return false;
@@ -144,9 +190,17 @@ function looksUi(s) {
   if (/[{};=]|&&|\|\||=>|function\s|class=|<\/?[a-zA-Z]|\)\}/.test(s)) return false;
   if (/\b(flex|grid|rounded|hover:|focus:|px-\d|py-\d|bg-|ring-|font-bold|items-center|justify-center|w-full|h-full)\b/.test(s)) return false;
   if (/^(what is|what are|how to|why do|when to|which )\b/i.test(s)) return false;
+  if (CSS_ISH.test(s) || CSS_SELECTOR_MARK.test(s) || CSS_SELECTOR_LIST.test(s)) return false;
+  if (FRAMEWORK_DEVTOOLS.test(s) || KEYBOARD_ONLY.test(s)) return false;
+  if (ROBOTS_META.test(s)) return false;
+  if (TRUNCATED_CONTRACTION.test(s) || /[A-Za-z]['’]\s*$/.test(s)) return false;
+  if (PUMP_MEME_IGNORE.test(s)) return false;
   const spaces = (s.match(/ /g) || []).length;
-  if (spaces === 0 && !/^[A-Z][a-z]+(?:[A-Z][a-z]+)+$/.test(s) && !/[A-Z][a-z]+ [A-Z]/.test(s)) {
-    return false;
+  const score = stringScore(s);
+  // Product sentence: ≥2 spaces and not class-token soup, unless the copy itself is a scored product phrase.
+  if (score < 5) {
+    if (spaces < 2) return false;
+    if (CLASS_TOKEN_SOUP.test(s)) return false;
   }
   if (s.length > 72 && spaces > 6) return false;
   return true;
@@ -154,10 +208,11 @@ function looksUi(s) {
 
 function extractQuoted(text) {
   const out = [];
-  const re = /["']([^"'\\\n]{6,110})["']/g;
+  // Pair quotes so "couldn't" is one string, not the apostrophe-fragment "couldn".
+  const re = /"([^"\\\n]{6,110})"|'([^'\\\n]{6,110})'/g;
   let m;
   while ((m = re.exec(text))) {
-    const s = m[1].replace(/\s+/g, " ").trim();
+    const s = (m[1] || m[2]).replace(/\s+/g, " ").trim();
     if (looksUi(s)) out.push(s);
   }
   return out;
@@ -362,13 +417,13 @@ async function scanTarget(target) {
     }
   }
 
-  const scripts = extractScriptUrls(page.text, target.url);
-  const cap = target.group === "named" ? MAX_SCRIPTS : MAX_SCRIPTS_GOV;
+  const scripts = scriptSeeds(extractScriptUrls(page.text, target.url), target);
+  const cap = scriptCap(target);
   const bundles = await crawlScripts(
     target.url,
     scripts.slice(0, cap),
     cap,
-    target.group === "named"
+    shouldFollowImports(target)
   );
   for (const b of bundles) {
     quoted.push(...b.strings);
@@ -377,7 +432,7 @@ async function scanTarget(target) {
     b.abi.forEach((n) => touchAbi(n, b.name));
   }
 
-  const strings = [...new Set([...htmlSignals, ...quoted])];
+  const strings = [...new Set([...htmlSignals, ...quoted])].filter((s) => looksUi(s));
   const abiNames = [...new Set(abi)];
   const indexBundle = bundles.find((b) => /index|main|app|entry/i.test(b.name)) || bundles[0];
   return {
@@ -474,14 +529,16 @@ function isRuntimeChunk(name) {
 
 function isNoiseChunk(name) {
   return isRuntimeChunk(name)
-    || /statsig|sentry|segment|analytics|gtm-|hotjar|datadog|amplitude/i.test(String(name || ""));
+    || /posthog|statsig|sentry|segment|amplitude|hotjar|datadog|gtm-|root-|compiler-runtime|jsx-runtime|analytics/i.test(
+      String(name || "")
+    );
 }
 
 function scriptWhy(name) {
   if (isRuntimeChunk(name)) {
     return "React/Vite runtime file newly referenced from the HTML. Bundlers emit these on a rebuild. It is not a feature page by itself — check JS string / ABI cards for product changes.";
   }
-  if (/statsig|sentry|segment|analytics|gtm-|hotjar|datadog|amplitude/i.test(name)) {
+  if (/posthog|statsig|sentry|segment|analytics|gtm-|hotjar|datadog|amplitude/i.test(name)) {
     return "Third-party analytics/flags bundle. A new hashed filename here is a vendor publish, not holder-rewards UI.";
   }
   if (/dialog|modal|drawer|popover/i.test(name)) {
@@ -761,17 +818,35 @@ function buildEvidence(target, d, meta) {
 }
 
 function explainDetection(target, d, meta) {
-  const meaningful =
+  const productSignal =
     d.newStrings.length
     || d.newAbi.length
-    || d.signalChanges.length
+    || d.signalChanges.length;
+  // Noisy targets (Pump): never alert on raw meme copy or script churn alone.
+  if (target.group === "noisy" && !productSignal) return null;
+
+  const meaningful =
+    productSignal
     || d.scripts.added.length
     || d.scripts.removed.length;
   const deployOnly = !meaningful && d.scripts.rotated.length;
   if (!meaningful && !deployOnly) return null;
+  if (deployOnly) return null;
+
+  const added = d.scripts.added || [];
+  if (!productSignal && added.length && added.every((u) => isNoiseChunk(fileName(u)))) {
+    return null;
+  }
 
   const inferred = inferWhy(target, d, meta);
   const intent = intentOf(target, d, inferred);
+  if (
+    !productSignal
+    && (intent.label === "Rebuild" || intent.label === "Tracking update")
+  ) {
+    return null;
+  }
+
   const tags = [];
   tags.push(intent.label.toUpperCase());
   if (d.scripts.added.length || d.scripts.rotated.length || d.buildChanged) tags.push("NEW BUILD");
@@ -826,8 +901,9 @@ async function watchOne(db, target, log) {
   const seen = new Set(prev?.seen || []);
   const isBaseline = !prev;
 
-  const newStrings = isBaseline ? [] : scan.strings.filter((s) => !seen.has(s)).slice(0, 24);
-  const goneStrings = isBaseline ? [] : (prev?.lastStrings || []).filter((s) => !scan.strings.includes(s)).slice(0, 12);
+  const keptStrings = filterWatchStrings(target, scan.strings.filter((s) => looksUi(s)));
+  const newStrings = isBaseline ? [] : keptStrings.filter((s) => !seen.has(s)).slice(0, 24);
+  const goneStrings = isBaseline ? [] : (prev?.lastStrings || []).filter((s) => !keptStrings.includes(s)).slice(0, 12);
   const prevAbi = new Set(prev?.abi || []);
   const newAbi = isBaseline ? [] : scan.abiNames.filter((s) => !prevAbi.has(s)).slice(0, 24);
   const buildChanged = Boolean(prev?.pageHash) && prev.pageHash !== scan.pageHash;
@@ -843,7 +919,7 @@ async function watchOne(db, target, log) {
     }
   }
 
-  for (const s of scan.strings) seen.add(s);
+  for (const s of keptStrings) seen.add(s);
   let seenList = [...seen];
   if (seenList.length > SEEN_CAP) seenList = seenList.slice(seenList.length - SEEN_CAP);
 
@@ -854,7 +930,7 @@ async function watchOne(db, target, log) {
     abi: abiAll,
     scripts: scan.scriptUrls,
     signals: scan.signals,
-    lastStrings: scan.strings.slice(0, 2000),
+    lastStrings: keptStrings.slice(0, 2000),
   });
 
   const meta = {
@@ -917,6 +993,8 @@ export async function runWatch(db, { watches = WATCHES, log = console.log } = {}
 }
 
 /** Rebuild the latest stored detection for a watch target from the live public build. */
+export { looksUi, stringScore, extractQuoted, filterWatchStrings, explainDetection, isNoiseChunk, detectionItems };
+
 export async function enrichLatestWatchStory(db, sourceId) {
   const target = WATCHES.find((w) => w.id === sourceId);
   if (!target) return null;

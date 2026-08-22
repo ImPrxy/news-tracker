@@ -1,12 +1,13 @@
 /** Public pages to watch for frontend/JS diffs. Not RSS. */
 
-const named = (id, name, url) => ({
+const named = (id, name, url, extra = {}) => ({
   id: `watch-${id}`,
   name,
   category: "watch",
   url,
   kind: "watch",
   group: "named",
+  ...extra,
 });
 
 const gov = (id, name, url) => ({
@@ -26,7 +27,15 @@ export const WATCHES = [
   named("doge", "DOGE", "https://doge.gov/"),
   named("fomo", "Fomo.family", "https://fomo.family/"),
   named("neuralink", "Neuralink", "https://neuralink.com/"),
-  named("pump", "Pump.fun", "https://pump.fun/"),
+  named("pump", "Pump.fun", "https://pump.fun/", {
+    group: "noisy",
+    maxScripts: 4,
+    followImports: false,
+    preferMainBundles: true,
+    // Product surfaces only — raw meme / chart copy never becomes a story.
+    stringAllowRe:
+      /holder|fee[- ]?share|claim rewards|no holders yet|distribut|opt[- ]?in|referral|deposit.{0,20}usdc|livestream|advanced\s*trading/i,
+  }),
   named("spacex", "SpaceX", "https://www.spacex.com/"),
   named("terafab", "TeraFab", "https://terafab.ai/"),
   named("tesla", "Tesla", "https://www.tesla.com/"),
