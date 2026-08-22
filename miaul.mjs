@@ -12,9 +12,11 @@
  */
 
 export const MIAUL_MIN = 32;
+/** Auto-post bar sits above the Miaul floor so dull/notable junk stays off Discord. */
+export const MIAUL_AUTO_MIN = 56;
 
 const ANIMALS =
-  /\b(frog|toad|penguin|bear|whale|raccoon|seal|elephant|otter|fox|wolf|cat|kitty|dog|shiba|duck|goose|chicken|pigeon|crow|owl|bat|mouse|rat|hamster|capybara|sloth|koala|panda|tiger|lion|monkey|ape|gorilla|chimp|dolphin|shark|octopus|squid|crab|turtle|snake|lizard|gecko|axolotl|newt|goat|pig|horse|deer|moose|camel|llama|alpaca|kangaroo|platypus|beaver|badger|hedgehog|squirrel|chipmunk|bison|buffalo|cow|bull|sheep|lamb|rabbit|bunny|hare|mole|weasel|ferret|mink|walrus|manatee|narwhal|orca|humpback|parrot|peacock|flamingo|pelican|stork|heron|eagle|hawk|vulture|raven|magpie|sparrow|finch|canary|robin|turkey|swan|ibis|toucan|macaw|wombat|quokka|lemur|meerkat|hyena|jackal|coyote|dingo|puma|cougar|lynx|bobcat|cheetah|leopard|jaguar|panther|croc|alligator|iguana|chameleon|komodo|salamander|tadpole|mascot|cryptid|goblin|spiderman|slime)\b/i;
+  /\b(frog|toad|penguin|bear|whale|raccoon|seal|elephant|otter|fox|wolf|cat|kitty|dog|puppy|retriever|shiba|duck|goose|chicken|pigeon|crow|owl|bat|mouse|rat|hamster|capybara|sloth|koala|panda|tiger|lion|monkey|ape|gorilla|chimp|dolphin|shark|octopus|squid|crab|turtle|snake|lizard|gecko|axolotl|newt|goat|pig|horse|deer|moose|camel|llama|alpaca|kangaroo|platypus|beaver|badger|hedgehog|squirrel|chipmunk|bison|buffalo|cow|bull|sheep|lamb|rabbit|bunny|hare|mole|weasel|ferret|mink|walrus|manatee|narwhal|orca|humpback|parrot|peacock|flamingo|pelican|stork|heron|eagle|hawk|vulture|raven|magpie|sparrow|finch|canary|robin|turkey|swan|ibis|toucan|macaw|wombat|quokka|lemur|meerkat|hyena|jackal|coyote|dingo|puma|cougar|lynx|bobcat|cheetah|leopard|jaguar|panther|croc|alligator|iguana|chameleon|komodo|salamander|tadpole|mascot|cryptid|goblin|spiderman|slime)\b/i;
 
 const DULL =
   /\b(price at|prices? (hit|reach|rise|fall)|plastic prn|waste dumps?|recycling|affordability|interest rates?|inflation|quarterly|premier league|battery drain|opinion\b|proposed changes to|illegal waste|endangered species (law|act)|species at risk|county fair|ugliest dog|disney(?:land|sea)?|cast member|airpods|accessory|naming new mascot|seeks .{0,40}(input|suggestions)|college .{0,50}mascot)\b/i;
@@ -33,6 +35,32 @@ function looksLikeName(raw) {
 const NAMEDISH =
   /\b(named|name is|called|literally called|it'?s called|using \w+ as)\b/i;
 
+const GENE_EDIT =
+  /\b(crispr|cas9|gene[- ]edit(?:ed|ing)?|transgenic|genetically[- ](?:modified|engineered|edited))\b/i;
+
+const CUTE_VIRAL =
+  /\b(viral|trending|#1 trending|million(?:s)? of views)\b/i;
+
+const CUTE_MEDIA =
+  /\b(views?|clip|video|tiktok|youtube|reel|shorts?)\b/i;
+
+const ODD_ANIMAL_HOOK =
+  /\b(first ever|first time|never before|unnamed|broke the pattern|went rogue|escaped|isolated|rogue|mascot|euthanasia|petition|discovered|world record)\b/i;
+
+function isBiotechAnimal(text) {
+  if (!ANIMALS.test(text)) return false;
+  return GENE_EDIT.test(text) || /\bbiotech\b/i.test(text);
+}
+
+/** Pure cute viral animal clip: heat + footage, no name and no rare/odd hook. */
+export function isCuteClip(text) {
+  if (!ANIMALS.test(text)) return false;
+  if (NAMEDISH.test(text)) return false;
+  if (isBiotechAnimal(text)) return false;
+  if (ODD_ANIMAL_HOOK.test(text)) return false;
+  return CUTE_VIRAL.test(text) && CUTE_MEDIA.test(text);
+}
+
 const TICKER_STOP = new Set([
   "MODE", "AUTO", "DEFAULT", "FLASH", "SEARCH", "ULTRAFAST", "GEMINI", "CLAUDE",
   "OPENAI", "GOOGLE", "MICROSOFT", "ANTHROPIC", "THE", "AND", "FOR", "THIS",
@@ -42,6 +70,7 @@ const TICKER_STOP = new Set([
   "CALLED", "SCALLED", "SLAW", "VERSION", "REDDIT", "WPLACE", "USING",
   "GITHUB", "TESLA", "SPACEX", "APPLE", "AMAZON", "COPILOT", "HUGGINGFACE",
   "TIGER", "HAWK", "PUG", "AIRPODS", "DISNEY",
+  "TIKTOK", "YOUTUBE", "INSTAGRAM", "FACEBOOK", "TWITTER",
 ]);
 
 export const OVERLAYS = [
@@ -143,8 +172,9 @@ function detectOverlays(text) {
   ) {
     hits.push("justice");
   }
-  if (ANIMALS.test(text) && !DULL.test(text) && (
+  if (ANIMALS.test(text) && !DULL.test(text) && !isCuteClip(text) && (
     NAMEDISH.test(text) ||
+    isBiotechAnimal(text) ||
     /\b(mascot|escaped|rogue|journey|euthanasia|petition|companion|character|unnamed|spotted|walked|abandoned|record|discovered)\b/i.test(t)
   )) {
     hits.push("animal");
@@ -163,8 +193,9 @@ function detectOverlays(text) {
     hits.push("corp");
   }
   if (
-    /\b(scientists?|researchers?|arxiv|nasa|esa)\b/i.test(t) &&
-    /\b(named|called|discovered|first|rogue|record|mascot|character)\b/i.test(t)
+    (/\b(scientists?|researchers?|arxiv|nasa|esa)\b/i.test(t) &&
+      /\b(named|called|discovered|first|rogue|record|mascot|character)\b/i.test(t)) ||
+    isBiotechAnimal(text)
   ) {
     hits.push("science");
   }
@@ -194,6 +225,7 @@ function axisRare(text) {
   if (/\b(city on mars|on mars|martian city)\b/i.test(text) && NAMEDISH.test(text)) n += 12;
   if (/\b(unnamed|broke the pattern|went rogue|escaped|isolated|rogue)\b/i.test(text)) n += 12;
   if (/\b(never settling|no (clear )?destination|abandoned the colony)\b/i.test(text)) n += 8;
+  if (isBiotechAnimal(text)) n += 18;
   return Math.min(25, n);
 }
 
@@ -245,6 +277,10 @@ function penalties(text, overlays) {
     n -= 40;
     reasons.push("no viral potential");
   }
+  if (isCuteClip(text)) {
+    n -= 35;
+    reasons.push("cute clip");
+  }
   if (/\bfalcon\s*9\b|\blion nebula\b/i.test(text)) {
     n -= 20;
     reasons.push("name collision");
@@ -253,8 +289,8 @@ function penalties(text, overlays) {
 }
 
 function isPlayful(text, tickers, axes) {
-  if (DULL.test(text)) return false;
-  if (axes.visual >= 10 && (axes.rare >= 12 || axes.heat >= 8 || NAMEDISH.test(text) || axes.character >= 12)) return true;
+  if (DULL.test(text) || isCuteClip(text)) return false;
+  if (axes.visual >= 10 && (axes.rare >= 12 || NAMEDISH.test(text) || axes.character >= 12)) return true;
   if (axes.heat >= 8 && axes.character >= 12 && /\b(memes?|mascot|character|companion|mode)\b/i.test(text)) return true;
   if (/\bstands for\b/i.test(text) && tickers.some((t) => t.ticker.length <= 6)) return true;
   if (NAMEDISH.test(text) && (ANIMALS.test(text) || /\b(mascot|character|companion|creature|mode)\b/i.test(text))) return true;
@@ -291,7 +327,8 @@ export function scoreMiaul(item) {
   if (tickers.length) reasons.push(`ticker: ${tickers.map((x) => x.ticker).join(", ")}`);
   reasons.push(...pen.reasons);
 
-  const scored = { score, template, tickers, reasons, grade, band, overlays, axes, playful };
+  const cuteClip = isCuteClip(text);
+  const scored = { score, template, tickers, reasons, grade, band, overlays, axes, playful, cuteClip };
   if (!isMiaulHit(scored)) scored.template = "weak-misc";
   return scored;
 }
@@ -300,6 +337,17 @@ export function isMiaulHit(scored) {
   if (!scored.playful) return false;
   if (!scored.overlays?.length) return false;
   if (scored.score < MIAUL_MIN) return false;
+  if (scored.cuteClip) return false;
+  return true;
+}
+
+/** Discord auto-post only: hotter than the Miaul floor, skip dull/cute-clip demotes. */
+export function isAutoMiaulHit(scored) {
+  if (!isMiaulHit(scored)) return false;
+  if (scored.score < MIAUL_AUTO_MIN) return false;
+  if (scored.band !== "hot" && scored.band !== "rare") return false;
+  if (scored.cuteClip) return false;
+  if (scored.reasons?.includes("cute clip") || scored.reasons?.includes("no viral potential")) return false;
   return true;
 }
 
@@ -399,5 +447,15 @@ export const MIAUL_CALIBRATION = [
   {
     id: "01-city",
     text: `Cosmic Robotics is building the first city on Mars. they posted a day ago on X and their website fully announcing it the city is called "01 City" as listed in the video they posted on their fb its getting a shit ton of tweets`,
+  },
+  {
+    id: "gene-edited-dog",
+    text: `Scientists just used CRISPR to create a gene-edited dog. The transgenic puppy is a biotech first — researchers edited the muscle genes and the pup is already in the lab.`,
+    wantMin: 70,
+  },
+  {
+    id: "leonardo-clip",
+    text: `This golden retriever swimming in the ocean is going viral with millions of views on TikTok. Cute dog clip already has 20 million views.`,
+    wantHit: false,
   },
 ];
