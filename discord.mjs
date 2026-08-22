@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR, getStoryById } from "./db.mjs";
-import { MIAUL_MIN, scoreMiaul, isMiaulHit } from "./miaul.mjs";
+import { MIAUL_MIN, MIAUL_AUTO_MIN, scoreMiaul, isAutoMiaulHit } from "./miaul.mjs";
 import { stripHtml } from "./parse.mjs";
 
 const CONFIG_PATH = join(DATA_DIR, "discord.json");
@@ -324,6 +324,7 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
     return { posted: 0, skipped: true };
   }
 
+  // Dead-band: Miaul floor (MIAUL_MIN) still tags the card; auto-post needs hot/rare + MIAUL_AUTO_MIN.
   const rows = db.prepare(`
     SELECT id FROM stories
      WHERE discord_posted_at IS NULL
@@ -334,7 +335,7 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
        AND fetched_at >= ?
      ORDER BY miaul_score DESC, id DESC
      LIMIT ?
-  `).all(MIAUL_MIN, since, AUTO_CAP);
+  `).all(MIAUL_AUTO_MIN, since, AUTO_CAP);
 
   let posted = 0;
   for (const row of rows) {
@@ -345,7 +346,7 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
       snippet: story.snippet,
       publishedAt: story.published_at,
     });
-    if (!isMiaulHit(scored) || (scored.band !== "hot" && scored.band !== "rare")) {
+    if (!isAutoMiaulHit(scored)) {
       db.prepare("UPDATE stories SET discord_posted_at = 'skip' WHERE id = ?").run(story.id);
       continue;
     }
