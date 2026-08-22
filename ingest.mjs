@@ -22,9 +22,9 @@ const UA =
 const TIMEOUT_MS = 15_000;
 const MAX_BYTES = 5_000_000;
 const CONCURRENCY = 10;
-const REDDIT_CONCURRENCY = 2;
+const REDDIT_CONCURRENCY = 1;
 const MAX_ITEMS = 40;
-const REDDIT_GAP_MS = 2500;
+const REDDIT_GAP_MS = 3500;
 const FULL_RESCORE_MS = 30 * 60 * 1000;
 /** Reddit / Cloudflare hosts 403 or 429 often — skip them for a bit instead of every refresh. */
 const BLOCK_BACKOFF_MS = 30 * 60 * 1000;
