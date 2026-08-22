@@ -1,0 +1,403 @@
+/**
+ * Narrative grader for Miaul.
+ *
+ * Not a list of stories to hunt. Every headline is graded on how
+ * mintable the *shape* is, then crossed with bullish memecoin overlays.
+ *
+ * Grade (boring/old → rare/hot): freshness, rarity, heat, character, visual.
+ * Overlay: Elon/companies, government, justice-for, animals, AI-named, corp mascot, science/record.
+ *
+ * A hit needs viral potential (playful / unique) AND a memecoin overlay.
+ * Dead and boring policy/price stories stay on Wire.
+ */
+
+export const MIAUL_MIN = 32;
+
+const ANIMALS =
+  /\b(frog|toad|penguin|bear|whale|raccoon|seal|elephant|otter|fox|wolf|cat|kitty|dog|shiba|duck|goose|chicken|pigeon|crow|owl|bat|mouse|rat|hamster|capybara|sloth|koala|panda|tiger|lion|monkey|ape|gorilla|chimp|dolphin|shark|octopus|squid|crab|turtle|snake|lizard|gecko|axolotl|newt|goat|pig|horse|deer|moose|camel|llama|alpaca|kangaroo|platypus|beaver|badger|hedgehog|squirrel|chipmunk|bison|buffalo|cow|bull|sheep|lamb|rabbit|bunny|hare|mole|weasel|ferret|mink|walrus|manatee|narwhal|orca|humpback|parrot|peacock|flamingo|pelican|stork|heron|eagle|hawk|vulture|raven|magpie|sparrow|finch|canary|robin|turkey|swan|ibis|toucan|macaw|wombat|quokka|lemur|meerkat|hyena|jackal|coyote|dingo|puma|cougar|lynx|bobcat|cheetah|leopard|jaguar|panther|croc|alligator|iguana|chameleon|komodo|salamander|tadpole|mascot|cryptid|goblin|spiderman|slime)\b/i;
+
+const DULL =
+  /\b(price at|prices? (hit|reach|rise|fall)|plastic prn|waste dumps?|recycling|affordability|interest rates?|inflation|quarterly|premier league|battery drain|opinion\b|proposed changes to|illegal waste|endangered species (law|act)|species at risk|county fair|ugliest dog|disney(?:land|sea)?|cast member|airpods|accessory|naming new mascot|seeks .{0,40}(input|suggestions)|college .{0,50}mascot)\b/i;
+
+const POLICY_QUOTE =
+  /\b(act|bill|plan|should|would|could|death|extinction|stab|price|level|opinion|proposed|changes?|affordability)\b/i;
+
+function looksLikeName(raw) {
+  const words = String(raw || "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 3) return false;
+  if (POLICY_QUOTE.test(raw)) return false;
+  if (/^(the|a|an|to|of|for|and|own|save)\b/i.test(words[0])) return false;
+  return words.every((w) => /^[A-Z0-9]/.test(w) || /^[A-Z][a-z]+$/.test(w) || /^[a-z][a-z]+[A-Z]/.test(w));
+}
+
+const NAMEDISH =
+  /\b(named|name is|called|literally called|it'?s called|using \w+ as)\b/i;
+
+const TICKER_STOP = new Set([
+  "MODE", "AUTO", "DEFAULT", "FLASH", "SEARCH", "ULTRAFAST", "GEMINI", "CLAUDE",
+  "OPENAI", "GOOGLE", "MICROSOFT", "ANTHROPIC", "THE", "AND", "FOR", "THIS",
+  "THAT", "WITH", "FROM", "JUST", "HAVE", "NEW", "HOW", "WHY", "WHAT", "WHEN",
+  "EARTH", "PENGUIN", "ELEPHANT", "BEAR", "WHALE", "FROG", "AFTER", "BABY",
+  "MEET", "GAVE", "NASA", "META", "HIM", "HER", "THEM", "ITS", "THEY", "SHE",
+  "CALLED", "SCALLED", "SLAW", "VERSION", "REDDIT", "WPLACE", "USING",
+  "GITHUB", "TESLA", "SPACEX", "APPLE", "AMAZON", "COPILOT", "HUGGINGFACE",
+  "TIGER", "HAWK", "PUG", "AIRPODS", "DISNEY",
+]);
+
+export const OVERLAYS = [
+  { id: "elon", label: "Elon / companies", weight: 18 },
+  { id: "gov", label: "Government", weight: 18 },
+  { id: "justice", label: "Justice for", weight: 16 },
+  { id: "animal", label: "Animals", weight: 10 },
+  { id: "ai", label: "AI named", weight: 12 },
+  { id: "corp", label: "Corp mascot", weight: 12 },
+  { id: "science", label: "Science / record", weight: 8 },
+];
+
+export const MIAUL_TEMPLATES = [
+  { id: "all", label: "All" },
+  ...OVERLAYS.map(({ id, label }) => ({ id, label })),
+];
+
+export const GRADE_BANDS = [
+  { id: "rare", min: 70, label: "Rare" },
+  { id: "hot", min: 55, label: "Hot" },
+  { id: "notable", min: 40, label: "Notable" },
+  { id: "boring", min: 22, label: "Boring" },
+  { id: "dead", min: 0, label: "Dead" },
+];
+
+function bandFor(grade) {
+  return GRADE_BANDS.find((b) => grade >= b.min)?.id || "dead";
+}
+
+function extractTickers(text) {
+  const tickers = new Map();
+  const add = (raw, why) => {
+    const clean = String(raw || "").replace(/[^A-Za-z0-9 ]/g, "").trim();
+    if (!clean) return;
+    const words = clean.split(/\s+/);
+    if (words.length > 3) return;
+    const joined = words.join("");
+    if (joined.length < 3 || joined.length > 18) return;
+    const ticker = joined.toUpperCase();
+    if (TICKER_STOP.has(ticker)) return;
+    if (!tickers.has(ticker)) tickers.set(ticker, { ticker, label: clean, why });
+  };
+
+  for (const m of text.matchAll(/[“"]([A-Za-z0-9][A-Za-z0-9 .'-]{1,28})[”"]/g)) {
+    if (looksLikeName(m[1])) add(m[1], "quoted-name");
+  }
+  for (const m of text.matchAll(/\b(?:name is|named(?:\s+(?:it|him|her|them))?|called)\s+[“"]([A-Za-z0-9][A-Za-z0-9 .'-]{1,28})[”"]/gi)) {
+    if (looksLikeName(m[1])) add(m[1], "called-name");
+  }
+  for (const m of text.matchAll(/\b(?:name is|named)\s+([A-Z][a-z]{2,14})\b/g)) {
+    if (!/^(Agency|Sponsor|Presenting|Appointees|Jobs|Winner|Award|Back|The|Their|His|Her|Him|Them|Its|Our|A)$/.test(m[1])) {
+      add(m[1], "named-entity");
+    }
+  }
+  for (const m of text.matchAll(/\busing\s+([A-Z][a-z]{2,14})\s+as\b/g)) add(m[1], "using-as");
+  for (const m of text.matchAll(/\b([A-Z][a-z]{2,14})(?:'s|’s)\s+Law\b/g)) add(m[1], "named-law");
+  for (const m of text.matchAll(/\b([A-Z]{3,8})\b(?:\s+stands for|\s+is (?:an?|short for))/g)) add(m[1], "acronym");
+  for (const m of text.matchAll(/\$\.([A-Z]{2,6})\b/g)) add(m[1], "dollar-ticker");
+  for (const m of text.matchAll(/\b([A-Za-z]{3,12})\s+[Mm]ode\b/g)) add(m[1], "named-mode");
+  for (const m of text.matchAll(/\b([A-Z][a-z]{2,10}[A-Z][a-z]{2,10})\b/g)) add(m[1], "blend");
+  for (const m of text.matchAll(/\b([A-Z0-9][A-Za-z0-9]{0,10})\s+City\b/g)) {
+    if (NAMEDISH.test(text) || /^\d/.test(m[1])) add(`${m[1]} City`, "named-place");
+  }
+  for (const m of text.matchAll(/\b([A-Z][a-z]{2,12})(?:\s+(the|The)\s+)?([A-Z][a-z]{2,12})?\b/g)) {
+    const a = m[1];
+    const b = m[3] || "";
+    if (ANIMALS.test(a) || ANIMALS.test(b)) add(b && !ANIMALS.test(a) ? `${a} ${b}` : a, "proper-noun");
+  }
+  return [...tickers.values()].slice(0, 5);
+}
+
+function prose(text) {
+  return String(text || "").replace(/https?:\/\/\S+/gi, " ");
+}
+
+function detectOverlays(text) {
+  const t = text.toLowerCase();
+  const hits = [];
+  if (/\b(elon|musk|spacex|tesla|neuralink|xai|starlink|starship|boring company|doge\.gov)\b/i.test(t)) {
+    hits.push("elon");
+  } else if (/\bmars\b/i.test(t) && /\b(city|colony|base|roadmap|called|named)\b/i.test(t)) {
+    hits.push("elon");
+  }
+  if (
+    /\.gov\b|white house/i.test(t) &&
+    /\b(mascot|character|named|called|stands for|['’]s law|literally called)\b/i.test(t)
+  ) {
+    hits.push("gov");
+  } else if (
+    /\bstands for\b/i.test(t) &&
+    /\b(program|department|act|initiative|medicaid|government|\.gov)\b/i.test(t)
+  ) {
+    hits.push("gov");
+  } else if (/['’]s law/i.test(t)) {
+    hits.push("gov");
+  }
+  if (
+    /\b(justice for|petition|euthanasia|change\.org|red-?listed|humane society|\bspca\b|facing euthanasia)\b/i.test(t)
+  ) {
+    hits.push("justice");
+  }
+  if (ANIMALS.test(text) && !DULL.test(text) && (
+    NAMEDISH.test(text) ||
+    /\b(mascot|escaped|rogue|journey|euthanasia|petition|companion|character|unnamed|spotted|walked|abandoned|record|discovered)\b/i.test(t)
+  )) {
+    hits.push("animal");
+  }
+  if (
+    (/\b(openai|anthropic|claude|gemini|dall-?e|hugging ?face|llm|chatgpt)\b/i.test(t) &&
+      /\b(named|name is|called|mode|mascot|character|creature|companion|persona)\b/i.test(t)) ||
+    (/\b(ai|model)\b/i.test(t) && NAMEDISH.test(t) && /\b(meme|character|creature|mascot|mode)\b/i.test(t))
+  ) {
+    hits.push("ai");
+  }
+  if (
+    /\b(google|microsoft|meta|apple|amazon|openai)\b/i.test(t) &&
+    /\b(mascot|meme character|image templates|named (a |their |it)|own (ai |meme )|turned .{0,40} into|people started creating memes|ai companion)\b/i.test(t)
+  ) {
+    hits.push("corp");
+  }
+  if (
+    /\b(scientists?|researchers?|arxiv|nasa|esa)\b/i.test(t) &&
+    /\b(named|called|discovered|first|rogue|record|mascot|character)\b/i.test(t)
+  ) {
+    hits.push("science");
+  }
+  return OVERLAYS.filter((o) => hits.includes(o.id));
+}
+
+function axisFresh(text, publishedAt) {
+  let n = 0;
+  if (publishedAt) {
+    const ageH = (Date.now() - new Date(publishedAt).getTime()) / 36e5;
+    if (ageH >= 0 && ageH < 12) n = 20;
+    else if (ageH < 24) n = 16;
+    else if (ageH < 48) n = 12;
+    else if (ageH < 168) n = 7;
+    else if (ageH < 336) n = 3;
+  }
+  if (/\b(just |they just |scientists just |just (published|released|registered|added|found|discovered|announced))\b/i.test(text)) {
+    n = Math.min(20, n + 4);
+  }
+  return n;
+}
+
+function axisRare(text) {
+  let n = 0;
+  if (/\b(first ever|first time|first city|never before|never (been )?recorded|previously unknown|only (one|known))\b/i.test(text) && !/\b(price|prices|rate|index|cost)\b/i.test(text)) n += 18;
+  if (/\b(highest ever|highest \w+ ever|world record|lowest ever)\b/i.test(text) && !/\b(price|prices|rate|index|cost|annual level)\b/i.test(text)) n += 14;
+  if (/\b(city on mars|on mars|martian city)\b/i.test(text) && NAMEDISH.test(text)) n += 12;
+  if (/\b(unnamed|broke the pattern|went rogue|escaped|isolated|rogue)\b/i.test(text)) n += 12;
+  if (/\b(never settling|no (clear )?destination|abandoned the colony)\b/i.test(text)) n += 8;
+  return Math.min(25, n);
+}
+
+function axisHeat(text) {
+  let n = 0;
+  if (/\b(viral|million(?:s)? of views|trending|#1 trending|upvotes?|shit[- ]ton of tweets|flood of tweets)\b/i.test(text)) n += 12;
+  if (/\b(petition|change\.org|documentary|prize|won)\b/i.test(text)) n += 8;
+  if (/\b(the next |version of|just like |analogue|analog|similar to the)\b/i.test(text)) n += 8;
+  if (/\b(removed|killed the feature|banned|took over)\b/i.test(text) && /\b(meme|memes)\b/i.test(text)) n += 10;
+  return Math.min(20, n);
+}
+
+function axisCharacter(text, tickers) {
+  if (tickers.length) return Math.min(20, 12 + Math.min(8, tickers[0].ticker.length));
+  if (/[“"][^”"]{2,24}[”"]/.test(text)) return 10;
+  if (NAMEDISH.test(text)) return 8;
+  return 0;
+}
+
+function axisVisual(text) {
+  if (ANIMALS.test(text)) return 15;
+  if (/\b(mascot|character|companion|creature|persona)\b/i.test(text)) return 10;
+  if (/\b(image templates|meme character)\b/i.test(text)) return 10;
+  if (NAMEDISH.test(text) && /\b(city|colony)\b/i.test(text)) return 10;
+  return 0;
+}
+
+function penalties(text, overlays) {
+  const ids = new Set(overlays.map((o) => o.id));
+  const namedJustice = ids.has("justice") && (ids.has("animal") || NAMEDISH.test(text));
+  let n = 0;
+  const reasons = [];
+  if (/\b(war in|massacre|genocide|airstrike|suicide|assault|shot|shooting|stabbed|murder)\b/i.test(text) && !namedJustice) {
+    n -= 50;
+    reasons.push("atrocity");
+  } else if (/\b(killed|killing|died|dies at|death|dead|euthanasia)\b/i.test(text) && !namedJustice && !ids.has("animal")) {
+    n -= 30;
+    reasons.push("generic death");
+  }
+  if (/\b(earnings|stock|ipo|quarterly)\b/i.test(text) && !ids.has("animal") && !ids.has("elon")) {
+    n -= 20;
+    reasons.push("generic markets");
+  }
+  if (/\b(sponsor|agency of the year|wealth management|jobs scam|appointees|award awards|ceo to know)\b/i.test(text)) {
+    n -= 40;
+    reasons.push("corporate awards");
+  }
+  if (DULL.test(text)) {
+    n -= 40;
+    reasons.push("no viral potential");
+  }
+  if (/\bfalcon\s*9\b|\blion nebula\b/i.test(text)) {
+    n -= 20;
+    reasons.push("name collision");
+  }
+  return { n, reasons };
+}
+
+function isPlayful(text, tickers, axes) {
+  if (DULL.test(text)) return false;
+  if (axes.visual >= 10 && (axes.rare >= 12 || axes.heat >= 8 || NAMEDISH.test(text) || axes.character >= 12)) return true;
+  if (axes.heat >= 8 && axes.character >= 12 && /\b(memes?|mascot|character|companion|mode)\b/i.test(text)) return true;
+  if (/\bstands for\b/i.test(text) && tickers.some((t) => t.ticker.length <= 6)) return true;
+  if (NAMEDISH.test(text) && (ANIMALS.test(text) || /\b(mascot|character|companion|creature|mode)\b/i.test(text))) return true;
+  if (NAMEDISH.test(text) && /\b(city|colony|base)\b/i.test(text) && /\b(mars|moon|starship|spacex)\b/i.test(text)) return true;
+  return false;
+}
+
+export function scoreMiaul(item) {
+  const raw = `${item.title || ""} ${item.text || item.snippet || ""}`;
+  const text = prose(raw);
+  const tickers = extractTickers(text);
+  const overlays = detectOverlays(text);
+  const axes = {
+    fresh: axisFresh(text, item.publishedAt),
+    rare: axisRare(text),
+    heat: axisHeat(text),
+    character: axisCharacter(text, tickers),
+    visual: axisVisual(text),
+  };
+  const quality = axes.rare + axes.heat + axes.character + axes.visual;
+  const grade = Math.max(0, Math.min(100, quality + axes.fresh));
+  const band = bandFor(Math.round((quality / 80) * 100));
+  const overlayBoost = Math.min(40, overlays.reduce((sum, o) => sum + o.weight, 0));
+  const pen = penalties(text, overlays);
+  const playful = isPlayful(text, tickers, axes);
+  const score = Math.max(0, Math.min(100, grade + overlayBoost + pen.n));
+  let template = overlays[0]?.id || "weak-misc";
+  const reasons = [
+    `grade ${grade} ${band}`,
+    `fresh ${axes.fresh} · rare ${axes.rare} · heat ${axes.heat} · name ${axes.character} · visual ${axes.visual}`,
+  ];
+  if (playful) reasons.push("playful / unique");
+  if (overlays.length) reasons.push(`overlay: ${overlays.map((o) => o.id).join(", ")}`);
+  if (tickers.length) reasons.push(`ticker: ${tickers.map((x) => x.ticker).join(", ")}`);
+  reasons.push(...pen.reasons);
+
+  const scored = { score, template, tickers, reasons, grade, band, overlays, axes, playful };
+  if (!isMiaulHit(scored)) scored.template = "weak-misc";
+  return scored;
+}
+
+export function isMiaulHit(scored) {
+  if (!scored.playful) return false;
+  if (!scored.overlays?.length) return false;
+  if (scored.score < MIAUL_MIN) return false;
+  return true;
+}
+
+export const MIAUL_CALIBRATION = [
+  {
+    id: "frock",
+    text: `The OpenAI creator/researcher behind DALL·E 2, one of its biggest image generation models, just created his own meme frog he created a frog and named it "Frock" he basically trained OpenAI's image model that generates endless memes, and now he made his own version that's basically his own Pepe (OpenAI even investigated frogs appearing across its models)`,
+  },
+  {
+    id: "nuisance-bear",
+    text: `Werner Herzog just found the next Nietzschean Penguin in an upcoming documentary compared to viral animals like Jimothy the Raccoon and Neil the Seal it follows an unnamed "Nuisance Bear" navigating a world increasingly taken over by humans the film already won the Werner Herzog Film Prize ahead of its release`,
+  },
+  {
+    id: "ohio-meme",
+    text: `Ohio added a webpage for a employment program literally called "MEME" MEME stands for "Meaningful Employment for Medicaid Enrollees" and helps unemployed or underemployed recipients find and keep jobs it comes as Ohio prepares Medicaid recipients for new federal work requirements taking effect in 2027 basically a government program for NEETs called MEME`,
+  },
+  {
+    id: "luban",
+    text: `Scientists just found real evidence for a real-life "Odyssean Whale" one female named "Luban" broke the pattern and went rogue on a 7,000km journey across the Arabian Sea the new genetic research found that Arabian Sea humpback whales have been isolated from other humpbacks for tens of thousands of years`,
+  },
+  {
+    id: "high-elephant",
+    text: `We just got the elephant version of the Nietzschean Penguin a wild Asian elephant was spotted 3,266 meters above sea level, the highest ever recorded first the penguin abandoned the colony and walked toward the mountains, now the elephant actually made it there`,
+  },
+  {
+    id: "memeearth",
+    text: `Google turned Google Earth into "MemeEarth" they added Nano Banana image generation, and people started creating Memes, Godzilla attacks, plane crashes and fake disasters there are already multiple posts with millions of views, and Google removed the feature less than a day later`,
+  },
+  {
+    id: "pharaoh-mode",
+    text: `Claude is now inventing its own Meme/Troll mode during conversations its called "Pharoah Mode" (Claude named it like that) it's basically Claude's version of OpenAI's "Goblin Mode" (followed by pmarca)`,
+  },
+  {
+    id: "liz-kitty",
+    text: `Microsoft just published its own meme kitty Kitty is part of Microsoft’s new Copilot Agents Playbook and was literally made to explain complex topics through cat memes basically Microsoft’s own AI meme cat https://github.com/microsoft/microsoft-copilot-agents-playbook`,
+  },
+  {
+    id: "liz-amelie",
+    text: `Microsoft just released a new coding community called “Code Club” with its own AI companion the companion is octopus named Amelie https://github.com/microsoft/codeclub`,
+  },
+  {
+    id: "liz-gringott",
+    text: `OpenAI is bringing back the goblins, they just registered a new subdomain/certificate called “gringotts.openai” “Gringott” is the legendary goblin who founded the entire Gringotts Wizarding Bank if this turns out to be finance-related, Gringott could basically become the main goblin behind OpenAI’s finance ecosystem`,
+  },
+  {
+    id: "liz-spiderman",
+    text: `The White House just added a fraud map to the fraud website and they have Trump as Spiderman for the mascot https://www.whitehouse.gov/fraud/map/`,
+  },
+  {
+    id: "liz-zhubao",
+    text: `There is no official name yet because Everland held a public naming contest for her. the contest is now closed, and “Zhu Bao” was one of the most popular fan suggestions. It's most likely that her name will be that`,
+    wantHit: false,
+  },
+  {
+    id: "liz-jimbo",
+    text: `LastWeekTonight (10M followers) joked that Trump’s memecoin could even be outperformed by a nut meme currency called "Jimbo’s Nut Bucks"`,
+    wantHit: false,
+  },
+  {
+    id: "liz-fomocat",
+    text: `A poster just named their cat “Fomo Cat” and it already looks like a mascot. Named character, visual, ticker-ready.`,
+  },
+  {
+    id: "liz-hamster",
+    text: `Meta’s social media manager just named a hamster as the team mascot with Instagram and Facebook posts as the primary source.`,
+  },
+  {
+    id: "boring-earnings",
+    text: `Apple reports quarterly earnings beat as iPhone sales rise in China ahead of the holiday quarter`,
+    wantHit: false,
+  },
+  {
+    id: "boring-war",
+    text: `Airstrike kills dozens as war in the region enters a third year, officials say`,
+    wantHit: false,
+  },
+  {
+    id: "prn-price",
+    text: `Average plastic PRN price at highest ever annual level - letsrecycle.com`,
+    wantHit: false,
+  },
+  {
+    id: "waste-dumps",
+    text: `Burnham announces plans to clean up worst three illegal waste dumps. The government says the sites in Kent, Surrey and West Yorkshire contain 22,000 tonnes of waste.`,
+    wantHit: false,
+  },
+  {
+    id: "save-act",
+    text: `Dems Should Push Own 'Save ACT,' Be Pro-AI for Affordability Win | Opinion. Democrats should show what a 'Save America Act' really means, while not standing in the way of the benefits of AI.`,
+    wantHit: false,
+  },
+  {
+    id: "species-law",
+    text: `Proposed changes to endangered species law would 'stab it to death,' says scientist. The former chairs of a panel that advises the federal government on endangered wildlife have published an open letter highlighting concerns over proposed changes to the Species At Risk Act, which they say could lead to the 'wilful extinction' of endangered species in Canada.`,
+    wantHit: false,
+  },
+  {
+    id: "01-city",
+    text: `Cosmic Robotics is building the first city on Mars. they posted a day ago on X and their website fully announcing it the city is called "01 City" as listed in the video they posted on their fb its getting a shit ton of tweets`,
+  },
+];

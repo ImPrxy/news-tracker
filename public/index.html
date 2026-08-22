@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>News Tracker</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%230e0f10'/><rect x='2' y='3' width='12' height='2' fill='%23e23d2d'/><rect x='2' y='7' width='9' height='1.4' fill='%23ece7dc'/><rect x='2' y='10' width='11' height='1.4' fill='%239a9488'/></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,650&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="masthead">
+        <div class="brand">
+          <p class="kicker" id="kicker">Local · RSS · Headlines only</p>
+          <h1>News Tracker</h1>
+        </div>
+        <form class="search" id="search-form" role="search">
+          <label class="sr" for="q">Search headlines</label>
+          <input id="q" name="q" type="search" placeholder="Search headlines  /" autocomplete="off" />
+        </form>
+        <div class="mast-meta">
+          <span id="live" class="live" hidden>Refreshing</span>
+          <span id="counts" class="counts">Starting…</span>
+          <button type="button" id="manual-post" class="btn ghost">Manual Post</button>
+          <button type="button" id="refresh" class="btn">Refresh</button>
+        </div>
+      </header>
+
+      <aside class="rail">
+        <nav class="channels" id="channels" aria-label="Channels"></nav>
+        <nav id="cats" class="cats" aria-label="Categories"></nav>
+        <div class="rail-head">
+          <h2>Sources</h2>
+          <button type="button" id="clear-source" class="text-btn" hidden>All sources</button>
+        </div>
+        <div id="sources" class="sources"></div>
+      </aside>
+
+      <main class="desk">
+        <button type="button" id="new-bar" class="new-bar" hidden>New stories — click to load</button>
+        <div id="list" class="list"></div>
+        <div id="empty" class="empty" hidden></div>
+        <button type="button" id="more" class="more" hidden>Load more</button>
+      </main>
+    </div>
+    <div id="composer" class="composer" hidden>
+      <div class="composer-card" role="dialog" aria-labelledby="composer-title" aria-modal="true">
+        <h2 id="composer-title">Manual Post</h2>
+        <p class="composer-help">Send goes to the live channel. Test goes to your private webhook.</p>
+        <label class="sr" for="composer-headline">Title</label>
+        <input id="composer-headline" type="text" maxlength="250" placeholder="Headline" />
+        <label class="sr" for="composer-body">Body</label>
+        <textarea id="composer-body" rows="10" maxlength="3900" placeholder="What happened, how, why it matters."></textarea>
+        <label class="sr" for="composer-url">Link</label>
+        <input id="composer-url" type="url" placeholder="https:// (optional)" />
+        <p id="composer-status" class="composer-status" hidden></p>
+        <div class="composer-actions">
+          <button type="button" id="composer-cancel" class="btn ghost">Cancel</button>
+          <button type="button" id="composer-test" class="btn ghost">Test</button>
+          <button type="button" id="composer-send" class="btn">Send</button>
+        </div>
+      </div>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>

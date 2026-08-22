@@ -1,0 +1,456 @@
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { MIAUL_MIN, scoreMiaul } from "./miaul.mjs";
+
+const ROOT = dirname(fileURLToPath(import.meta.url));
+export const DATA_DIR = join(ROOT, "data");
+export const DB_PATH = join(DATA_DIR, "news.db");
+
+export function storyHash(url) {
+  return createHash("sha256").update(url).digest("hex");
+}
+
+export function openDb(path = DB_PATH) {
+  mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
+    PRAGMA synchronous = NORMAL;
+    CREATE TABLE IF NOT EXISTS stories (
+      id INTEGER PRIMARY KEY,
+      hash TEXT NOT NULL UNIQUE,
+      source_id TEXT NOT NULL,
+      source_name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      title TEXT NOT NULL,
+      url TEXT NOT NULL,
+      snippet TEXT NOT NULL DEFAULT '',
+      published_at TEXT,
+      fetched_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_stories_time ON stories(published_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_stories_source ON stories(source_id);
+    CREATE INDEX IF NOT EXISTS idx_stories_category ON stories(category);
+    CREATE TABLE IF NOT EXISTS feed_status (
+      source_id TEXT PRIMARY KEY,
+      source_name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'rss',
+      ok INTEGER NOT NULL DEFAULT 0,
+      http_status INTEGER,
+      error TEXT,
+      item_count INTEGER NOT NULL DEFAULT 0,
+      inserted INTEGER NOT NULL DEFAULT 0,
+      last_fetch_at TEXT,
+      last_ok_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS meta (
+      key TEXT PRIMARY KEY,
+      value TEXT
+    );
+  `);
+  migrateMiaul(db);
+  migrateKind(db);
+  migrateWatch(db);
+  migrateDiscord(db);
+  return db;
+}
+
+function migrateDiscord(db) {
+  const cols = db.prepare("PRAGMA table_info(stories)").all().map((c) => c.name);
+  if (cols.includes("discord_posted_at")) return;
+  db.exec("ALTER TABLE stories ADD COLUMN discord_posted_at TEXT");
+  db.exec("UPDATE stories SET discord_posted_at = 'backfill' WHERE discord_posted_at IS NULL");
+}
+
+function migrateMiaul(db) {
+  const cols = db.prepare("PRAGMA table_info(stories)").all().map((c) => c.name);
+  if (!cols.includes("miaul_score")) db.exec("ALTER TABLE stories ADD COLUMN miaul_score INTEGER NOT NULL DEFAULT 0");
+  if (!cols.includes("miaul_template")) db.exec("ALTER TABLE stories ADD COLUMN miaul_template TEXT NOT NULL DEFAULT ''");
+  if (!cols.includes("miaul_tickers")) db.exec("ALTER TABLE stories ADD COLUMN miaul_tickers TEXT NOT NULL DEFAULT '[]'");
+  if (!cols.includes("miaul_reasons")) db.exec("ALTER TABLE stories ADD COLUMN miaul_reasons TEXT NOT NULL DEFAULT '[]'");
+  if (!cols.includes("narrative_grade")) db.exec("ALTER TABLE stories ADD COLUMN narrative_grade INTEGER NOT NULL DEFAULT 0");
+  if (!cols.includes("narrative_band")) db.exec("ALTER TABLE stories ADD COLUMN narrative_band TEXT NOT NULL DEFAULT ''");
+  if (!cols.includes("overlay_json")) db.exec("ALTER TABLE stories ADD COLUMN overlay_json TEXT NOT NULL DEFAULT '[]'");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_stories_miaul ON stories(miaul_score DESC, id DESC)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_stories_band ON stories(narrative_band, miaul_score DESC)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_stories_fetched ON stories(fetched_at DESC)");
+}
+
+function migrateKind(db) {
+  const cols = db.prepare("PRAGMA table_info(feed_status)").all().map((c) => c.name);
+  if (!cols.includes("kind")) db.exec("ALTER TABLE feed_status ADD COLUMN kind TEXT NOT NULL DEFAULT 'rss'");
+}
+
+function migrateWatch(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS watch_state (
+      source_id TEXT PRIMARY KEY,
+      page_hash TEXT,
+      seen TEXT NOT NULL DEFAULT '[]',
+      abi TEXT NOT NULL DEFAULT '[]',
+      scripts TEXT NOT NULL DEFAULT '[]',
+      signals TEXT NOT NULL DEFAULT '[]',
+      last_strings TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT
+    );
+  `);
+  const cols = db.prepare("PRAGMA table_info(watch_state)").all().map((c) => c.name);
+  if (!cols.includes("scripts")) db.exec("ALTER TABLE watch_state ADD COLUMN scripts TEXT NOT NULL DEFAULT '[]'");
+  if (!cols.includes("signals")) db.exec("ALTER TABLE watch_state ADD COLUMN signals TEXT NOT NULL DEFAULT '[]'");
+  if (!cols.includes("last_strings")) db.exec("ALTER TABLE watch_state ADD COLUMN last_strings TEXT NOT NULL DEFAULT '[]'");
+  const storyCols = db.prepare("PRAGMA table_info(stories)").all().map((c) => c.name);
+  if (!storyCols.includes("watch_json")) db.exec("ALTER TABLE stories ADD COLUMN watch_json TEXT NOT NULL DEFAULT ''");
+}
+
+export function getWatchState(db, sourceId) {
+  const row = db.prepare(
+    "SELECT page_hash, seen, abi, scripts, signals, last_strings FROM watch_state WHERE source_id = ?"
+  ).get(sourceId);
+  if (!row) return null;
+  const parse = (raw) => {
+    try { return JSON.parse(raw || "[]"); } catch { return []; }
+  };
+  return {
+    pageHash: row.page_hash,
+    seen: parse(row.seen),
+    abi: parse(row.abi),
+    scripts: parse(row.scripts),
+    signals: parse(row.signals),
+    lastStrings: parse(row.last_strings),
+  };
+}
+
+export function setWatchState(db, sourceId, { pageHash, seen, abi, scripts, signals, lastStrings }) {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO watch_state (source_id, page_hash, seen, abi, scripts, signals, last_strings, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(source_id) DO UPDATE SET
+      page_hash = excluded.page_hash,
+      seen = excluded.seen,
+      abi = excluded.abi,
+      scripts = excluded.scripts,
+      signals = excluded.signals,
+      last_strings = excluded.last_strings,
+      updated_at = excluded.updated_at
+  `).run(
+    sourceId,
+    pageHash,
+    JSON.stringify(seen || []),
+    JSON.stringify(abi || []),
+    JSON.stringify(scripts || []),
+    JSON.stringify(signals || []),
+    JSON.stringify(lastStrings || []),
+    now
+  );
+}
+
+export function setMeta(db, key, value) {
+  db.prepare(
+    `INSERT INTO meta(key, value) VALUES(?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(key, value);
+}
+
+export function getMeta(db, key) {
+  const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(key);
+  return row?.value ?? null;
+}
+
+export function upsertStories(db, feed, items) {
+  const now = new Date().toISOString();
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO stories
+      (hash, source_id, source_name, category, title, url, snippet, published_at, fetched_at, watch_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const scoreUpd = db.prepare(`
+    UPDATE stories
+       SET miaul_score = ?, miaul_template = ?, miaul_tickers = ?, miaul_reasons = ?,
+           narrative_grade = ?, narrative_band = ?, overlay_json = ?
+     WHERE hash = ?
+  `);
+  let inserted = 0;
+  db.exec("BEGIN");
+  try {
+    for (const item of items) {
+      const result = insert.run(
+        storyHash(item.url),
+        feed.id,
+        feed.name,
+        feed.category,
+        item.title,
+        item.url,
+        item.snippet || "",
+        item.publishedAt,
+        now,
+        item.watchJson || ""
+      );
+      if (result.changes) inserted += 1;
+      const scored = scoreMiaul({
+        title: item.title,
+        snippet: item.snippet || "",
+        publishedAt: item.publishedAt,
+      });
+      scoreUpd.run(
+        scored.score,
+        scored.template,
+        JSON.stringify(scored.tickers),
+        JSON.stringify(scored.reasons),
+        scored.grade ?? 0,
+        scored.band || "",
+        JSON.stringify((scored.overlays || []).map((o) => o.id)),
+        storyHash(item.url)
+      );
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+  return inserted;
+}
+
+export function setFeedStatus(db, feed, status) {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO feed_status
+      (source_id, source_name, category, kind, ok, http_status, error, item_count, inserted, last_fetch_at, last_ok_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(source_id) DO UPDATE SET
+      source_name = excluded.source_name,
+      category = excluded.category,
+      kind = excluded.kind,
+      ok = excluded.ok,
+      http_status = excluded.http_status,
+      error = excluded.error,
+      item_count = excluded.item_count,
+      inserted = excluded.inserted,
+      last_fetch_at = excluded.last_fetch_at,
+      last_ok_at = CASE WHEN excluded.ok = 1 THEN excluded.last_fetch_at ELSE feed_status.last_ok_at END
+  `).run(
+    feed.id,
+    feed.name,
+    feed.category,
+    feed.kind || "rss",
+    status.ok ? 1 : 0,
+    status.httpStatus ?? null,
+    status.error ?? null,
+    status.itemCount ?? 0,
+    status.inserted ?? 0,
+    now,
+    status.ok ? now : null
+  );
+}
+
+export function pruneStaleSources(db, feedIds) {
+  if (!feedIds.length) return 0;
+  const placeholders = feedIds.map(() => "?").join(",");
+  return db.prepare(
+    `DELETE FROM feed_status WHERE source_id NOT IN (${placeholders})`
+  ).run(...feedIds).changes;
+}
+
+export function pruneOld(db, days = 14) {
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  return db.prepare(
+    `DELETE FROM stories
+     WHERE COALESCE(published_at, fetched_at) < ?`
+  ).run(cutoff).changes;
+}
+
+function likeQuery(q) {
+  return `%${String(q).replace(/[%_]/g, "")}%`;
+}
+
+export function rescoreMiaul(db, { days = 3 } = {}) {
+  let rows;
+  if (!days) {
+    rows = db.prepare("SELECT id, title, snippet, published_at FROM stories").all();
+  } else {
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    rows = db.prepare(
+      `SELECT id, title, snippet, published_at FROM stories
+        WHERE COALESCE(published_at, fetched_at) >= ?`
+    ).all(cutoff);
+  }
+  const upd = db.prepare(
+    `UPDATE stories
+     SET miaul_score = ?, miaul_template = ?, miaul_tickers = ?, miaul_reasons = ?,
+         narrative_grade = ?, narrative_band = ?, overlay_json = ?
+     WHERE id = ?`
+  );
+  db.exec("BEGIN");
+  try {
+    for (const row of rows) {
+      const scored = scoreMiaul({
+        title: row.title,
+        snippet: row.snippet,
+        publishedAt: row.published_at,
+      });
+      upd.run(
+        scored.score,
+        scored.template,
+        JSON.stringify(scored.tickers),
+        JSON.stringify(scored.reasons),
+        scored.grade ?? 0,
+        scored.band || "",
+        JSON.stringify((scored.overlays || []).map((o) => o.id)),
+        row.id
+      );
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+  return rows.length;
+}
+
+function storyWhere({ q = "", source = "", category = "", channel = "wire" } = {}) {
+  const where = [];
+  const params = [];
+  if (source) {
+    where.push("source_id = ?");
+    params.push(source);
+  }
+  if (channel === "miaul") {
+    where.push("category != 'watch'");
+    where.push("(miaul_template != 'weak-misc' AND miaul_score >= ?)");
+    params.push(MIAUL_MIN);
+    if (category && category !== "all") {
+      where.push("(miaul_template = ? OR overlay_json LIKE ?)");
+      params.push(category, `%"${category}"%`);
+    }
+  } else if (channel === "watch") {
+    where.push("category = 'watch'");
+  } else {
+    where.push("category != 'watch'");
+    if (category && category !== "all") {
+      where.push("category = ?");
+      params.push(category);
+    }
+  }
+  if (q) {
+    const like = likeQuery(q);
+    where.push("(title LIKE ? COLLATE NOCASE OR snippet LIKE ? COLLATE NOCASE)");
+    params.push(like, like);
+  }
+  return { where, params };
+}
+
+export function queryStories(db, {
+  q = "",
+  source = "",
+  category = "",
+  channel = "wire",
+  limit = 80,
+  offset = 0,
+} = {}) {
+  const { where, params } = storyWhere({ q, source, category, channel });
+  const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const order = "ORDER BY COALESCE(published_at, fetched_at) DESC, id DESC";
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM stories ${clause}`).get(...params).n;
+  const stories = db.prepare(
+    `SELECT id, source_id, source_name, category, title, url, snippet, published_at, fetched_at,
+            miaul_score, miaul_template, miaul_tickers, miaul_reasons,
+            narrative_grade, narrative_band, overlay_json, watch_json, discord_posted_at
+     FROM stories ${clause}
+     ${order}
+     LIMIT ? OFFSET ?`
+  ).all(...params, Number(limit), Number(offset));
+  const { where: countWhere, params: countParams } = storyWhere({ q, source: "", category, channel });
+  const countClause = countWhere.length ? `WHERE ${countWhere.join(" AND ")}` : "";
+  const grouped = db.prepare(
+    `SELECT source_id, COUNT(*) AS n FROM stories ${countClause} GROUP BY source_id`
+  ).all(...countParams);
+  const source_counts = {};
+  for (const row of grouped) source_counts[row.source_id] = row.n;
+  return {
+    stories: stories.map(shapeStory),
+    total,
+    source_counts,
+  };
+}
+
+function shapeStory(row) {
+  let tickers = [];
+  let reasons = [];
+  let overlays = [];
+  let watch = null;
+  try { tickers = JSON.parse(row.miaul_tickers || "[]"); } catch { /* ignore */ }
+  try { reasons = JSON.parse(row.miaul_reasons || "[]"); } catch { /* ignore */ }
+  try { overlays = JSON.parse(row.overlay_json || "[]"); } catch { /* ignore */ }
+  try {
+    const parsed = JSON.parse(row.watch_json || "null");
+    if (parsed && parsed.v) watch = parsed;
+  } catch { /* ignore */ }
+  const { watch_json: _watchJson, overlay_json: _overlayJson, ...rest } = row;
+  return {
+    ...rest,
+    miaul_tickers: tickers,
+    miaul_reasons: reasons,
+    overlays,
+    watch,
+    discord_posted_at: row.discord_posted_at || null,
+  };
+}
+
+export function getStoryById(db, id) {
+  const row = db.prepare(`
+    SELECT id, source_id, source_name, category, title, url, snippet, published_at, fetched_at,
+           miaul_score, miaul_template, miaul_tickers, miaul_reasons,
+           narrative_grade, narrative_band, overlay_json, watch_json, discord_posted_at
+      FROM stories WHERE id = ?
+  `).get(Number(id));
+  return row ? shapeStory(row) : null;
+}
+
+export function listSources(db) {
+  return db.prepare(`
+    SELECT
+      f.source_id AS id,
+      f.source_name AS name,
+      f.category,
+      f.kind,
+      f.ok,
+      f.http_status,
+      f.error,
+      f.item_count,
+      f.inserted,
+      f.last_fetch_at,
+      f.last_ok_at,
+      (SELECT COUNT(*) FROM stories s WHERE s.source_id = f.source_id) AS story_count
+    FROM feed_status f
+    ORDER BY f.source_name COLLATE NOCASE
+  `).all();
+}
+
+export function trackerStatus(db) {
+  const counts = db.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM stories) AS stories,
+      (SELECT COUNT(*) FROM feed_status) AS sources,
+      (SELECT COUNT(*) FROM feed_status WHERE ok = 1) AS ok,
+      (SELECT COUNT(*) FROM feed_status WHERE ok = 0) AS fail,
+      (SELECT COUNT(*) FROM stories
+        WHERE category != 'watch'
+          AND miaul_template != 'weak-misc' AND miaul_score >= ${MIAUL_MIN}) AS miaul,
+      (SELECT COUNT(*) FROM stories WHERE category = 'watch') AS watch
+  `).get();
+  return {
+    stories: counts.stories,
+    sources: counts.sources,
+    ok: counts.ok,
+    fail: counts.fail,
+    miaul: counts.miaul,
+    watch: counts.watch,
+    lastRefreshAt: getMeta(db, "last_refresh_at"),
+    lastError: getMeta(db, "last_error"),
+  };
+}
