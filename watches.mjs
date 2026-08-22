@@ -37,8 +37,8 @@ export const WATCHES = [
       /holder|fee[- ]?share|claim rewards|no holders yet|distribut|opt[- ]?in|referral|deposit.{0,20}usdc|livestream|advanced\s*trading/i,
   }),
   named("spacex", "SpaceX", "https://www.spacex.com/"),
+  named("spacex-launches", "SpaceX launches", "https://www.spacex.com/launches/"),
   named("terafab", "TeraFab", "https://terafab.ai/"),
-  named("tesla", "Tesla", "https://www.tesla.com/"),
 
   gov("irs", "IRS", "https://www.irs.gov/"),
   gov("nasa", "NASA", "https://www.nasa.gov/"),
