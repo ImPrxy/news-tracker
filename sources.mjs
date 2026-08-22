@@ -105,6 +105,9 @@ export const FEEDS = [
   rss("electrek-elon", "Electrek Elon", "tech", "https://electrek.co/guides/elon-musk/feed/"),
   // Teslarati / Gizmodo official RSS works when the host allows us; ingest backs off 30m on 403/429.
   rss("teslarati", "Teslarati", "tech", "https://www.teslarati.com/feed/"),
+  // Official YouTube channel Atom feeds (videos.xml).
+  rss("yt-spacex", "YouTube SpaceX", "tech", "https://www.youtube.com/feeds/videos.xml?channel_id=UCtI0Hodo5o5dUb67FeUjDeA"),
+  rss("yt-tesla", "YouTube Tesla", "tech", "https://www.youtube.com/feeds/videos.xml?channel_id=UC5WjFrtBdufl6CZojX3D8dQ"),
   sub("Anthropic", "tech"),
   sub("ChatGPT", "tech"),
   sub("grok", "tech"),
@@ -127,6 +130,7 @@ export const FEEDS = [
   // inserted=0 after the main feed wins the hash. Keep the official feed; item_count should be ~10.
   rss("popsci-animals", "PopSci Animals", "science", "https://www.popsci.com/category/animals/feed/"),
   rss("earthtouch", "Earth Touch", "science", "https://www.earthtouchnews.com/feed/"),
+  rss("yt-thedodo", "YouTube The Dodo", "science", "https://www.youtube.com/feeds/videos.xml?channel_id=UCINb0wqPz-A0dV9nARjJlOQ"),
   rss("space", "Space.com", "science", "https://www.space.com/feeds/all"),
   rss("nasa", "NASA", "science", "https://www.nasa.gov/news-release/feed/"),
   // Official https://www.nasaspaceflight.com/feed/ 403s via Cloudflare from bot IPs.
