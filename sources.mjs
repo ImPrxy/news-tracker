@@ -103,6 +103,7 @@ export const FEEDS = [
   rss("electrek", "Electrek", "tech", "https://electrek.co/feed/"),
   rss("electrek-tesla", "Electrek Tesla", "tech", "https://electrek.co/guides/tesla/feed/"),
   rss("electrek-elon", "Electrek Elon", "tech", "https://electrek.co/guides/elon-musk/feed/"),
+  // Teslarati / Gizmodo official RSS works when the host allows us; ingest backs off 30m on 403/429.
   rss("teslarati", "Teslarati", "tech", "https://www.teslarati.com/feed/"),
   sub("Anthropic", "tech"),
   sub("ChatGPT", "tech"),
@@ -122,18 +123,22 @@ export const FEEDS = [
   rss("nature", "Nature", "science", "https://www.nature.com/nature.rss"),
   rss("sciencenews", "Science News", "science", "https://www.sciencenews.org/feed"),
   rss("popsci", "Popular Science", "science", "https://www.popsci.com/feed/"),
+  // Official animals category RSS (10 items). Same article URLs as site-wide `popsci`, so
+  // inserted=0 after the main feed wins the hash. Keep the official feed; item_count should be ~10.
   rss("popsci-animals", "PopSci Animals", "science", "https://www.popsci.com/category/animals/feed/"),
   rss("earthtouch", "Earth Touch", "science", "https://www.earthtouchnews.com/feed/"),
   rss("space", "Space.com", "science", "https://www.space.com/feeds/all"),
   rss("nasa", "NASA", "science", "https://www.nasa.gov/news-release/feed/"),
-  rss("nasaspaceflight", "NASASpaceFlight", "science", "https://www.nasaspaceflight.com/feed/"),
+  // Official https://www.nasaspaceflight.com/feed/ 403s via Cloudflare from bot IPs.
+  gnews("nasaspaceflight", "NASASpaceFlight", "science", "site:nasaspaceflight.com"),
   rss("esa", "ESA", "science", "https://www.esa.int/rssfeed/Our_Activities/Space_Science"),
   rss("newscientist", "New Scientist", "science", "https://www.newscientist.com/feed/home/"),
   rss("smithsonian-sci", "Smithsonian Science", "science", "https://www.smithsonianmag.com/rss/science-nature/"),
 
   rss("atlas", "Atlas Obscura", "odd", "https://www.atlasobscura.com/feeds/latest"),
   rss("mentalfloss", "Mental Floss", "odd", "https://www.mentalfloss.com/rss.xml"),
-  rss("ifls", "IFLScience", "odd", "https://www.iflscience.com/rss.xml"),
+  // Official /rss.xml 403s from bot IPs; Google News site: search is the working substitute.
+  gnews("ifls", "IFLScience", "odd", "site:iflscience.com"),
   rss("boingboing", "Boing Boing", "odd", "https://boingboing.net/feed"),
   rss("gizmodo", "Gizmodo", "odd", "https://gizmodo.com/rss"),
   rss("register-odd", "Register Offbeat", "odd", "https://www.theregister.com/offbeat/headlines.atom"),

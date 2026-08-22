@@ -4,7 +4,7 @@
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { DATA_DIR, getStoryById } from "./db.mjs";
+import { DATA_DIR, getStoryById, persistMiaulScore } from "./db.mjs";
 import { MIAUL_MIN, MIAUL_AUTO_MIN, scoreMiaul, isAutoMiaulHit } from "./miaul.mjs";
 import { stripHtml } from "./parse.mjs";
 
@@ -324,20 +324,17 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
     return { posted: 0, skipped: true };
   }
 
-  // Dead-band: Miaul floor (MIAUL_MIN) still tags the card; auto-post needs hot/rare + MIAUL_AUTO_MIN.
+  // Never trust stale DB scores. Re-score every new unposted row, persist, then
+  // auto-post only if the LIVE score is ≥56 and the band is hot/rare.
   const rows = db.prepare(`
     SELECT id FROM stories
      WHERE discord_posted_at IS NULL
        AND category != 'watch'
-       AND miaul_template != 'weak-misc'
-       AND miaul_score >= ?
-       AND narrative_band IN ('hot', 'rare')
        AND fetched_at >= ?
-     ORDER BY miaul_score DESC, id DESC
-     LIMIT ?
-  `).all(MIAUL_AUTO_MIN, since, AUTO_CAP);
+     ORDER BY id DESC
+  `).all(since);
 
-  let posted = 0;
+  const hits = [];
   for (const row of rows) {
     const story = getStoryById(db, row.id);
     if (!story) continue;
@@ -346,14 +343,26 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
       snippet: story.snippet,
       publishedAt: story.published_at,
     });
-    if (!isAutoMiaulHit(scored)) {
+    persistMiaulScore(db, story.id, scored);
+    if (!isAutoMiaulHit(scored) || scored.score < MIAUL_AUTO_MIN || (scored.band !== "hot" && scored.band !== "rare")) {
+      db.prepare("UPDATE stories SET discord_posted_at = 'skip' WHERE id = ?").run(story.id);
+      continue;
+    }
+    hits.push({ story, scored });
+  }
+
+  hits.sort((a, b) => b.scored.score - a.scored.score || b.story.id - a.story.id);
+
+  let posted = 0;
+  for (const { story, scored } of hits.slice(0, AUTO_CAP)) {
+    if (!isAutoMiaulHit(scored) || scored.score < MIAUL_AUTO_MIN) {
       db.prepare("UPDATE stories SET discord_posted_at = 'skip' WHERE id = ?").run(story.id);
       continue;
     }
     try {
       await postStory(db, story, { force: false });
       posted += 1;
-      log(`discord miaul  ${String(story.title).slice(0, 72)}`);
+      log(`discord miaul  m=${scored.score} ${String(story.title).slice(0, 64)}`);
       await sleep(GAP_MS);
     } catch (err) {
       log(`discord err    ${err.message || err}`);

@@ -11,6 +11,10 @@
  * Dead and boring policy/price stories stay on Wire.
  */
 
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 export const MIAUL_MIN = 32;
 /** Auto-post bar sits above the Miaul floor so dull/notable junk stays off Discord. */
 export const MIAUL_AUTO_MIN = 56;
@@ -39,26 +43,70 @@ const GENE_EDIT =
   /\b(crispr|cas9|gene[- ]edit(?:ed|ing)?|transgenic|genetically[- ](?:modified|engineered|edited))\b/i;
 
 const CUTE_VIRAL =
-  /\b(viral|trending|#1 trending|million(?:s)? of views)\b/i;
+  /\b(viral|trending|#1 trending|million(?:s)?(?: of)? views)\b/i;
 
 const CUTE_MEDIA =
-  /\b(views?|clip|video|tiktok|youtube|reel|shorts?)\b/i;
+  /\b(views?|clip|video|footage|tiktok|youtube|instagram|reel|shorts?|camera|filmed)\b/i;
+
+const CUTE_SOFT =
+  /\b(cute|adorable|precious|fluffy|snuggl\w*|cuddly|wholesome|heartwarming|melts hearts|sweetest|so cute|\baw+\b|puppy eyes)\b/i;
 
 const ODD_ANIMAL_HOOK =
-  /\b(first ever|first time|never before|unnamed|broke the pattern|went rogue|escaped|isolated|rogue|mascot|euthanasia|petition|discovered|world record)\b/i;
+  /\b(first ever|first time|never before|unnamed|broke the pattern|went rogue|escaped|isolated|rogue|mascot|euthanasia|petition|discovered|world record|highest ever)\b/i;
+
+const GENERIC_NAME_LEAD =
+  /^(The|This|That|These|Those|Meet|Watch|See|Save|From|With|After|When|While|Where|What|Your|Our|His|Her|Its|Their|Some|Many|Most|Each|Every|Another|Other|Adorable|Cute|Baby|Little|Tiny|Wild|Giant|Great|Good|Best|Viral|New)$/i;
+
+const BREED_MOD =
+  /^(golden|labrador|german|siberian|border|irish|english|american|african|asian|wild|baby|cute|adorable)$/i;
 
 function isBiotechAnimal(text) {
   if (!ANIMALS.test(text)) return false;
   return GENE_EDIT.test(text) || /\bbiotech\b/i.test(text);
 }
 
-/** Pure cute viral animal clip: heat + footage, no name and no rare/odd hook. */
+function nameTheAnimalRe() {
+  const species = ANIMALS.source.replace(/\\b/g, "");
+  return new RegExp(`\\b([A-Z][a-z]{2,14})\\s+the\\s+(?:[A-Za-z]+\\s+){0,2}${species}`, "g");
+}
+
+/** Named animal: "named X" / "called X" / "Leonardo the golden retriever". */
+export function hasRealAnimalName(text) {
+  if (NAMEDISH.test(text)) return true;
+  for (const m of String(text || "").matchAll(nameTheAnimalRe())) {
+    if (!GENERIC_NAME_LEAD.test(m[1])) return true;
+  }
+  return false;
+}
+
+/**
+ * Cute viral animal clip without a real name or rare/odd/gene-edit hook.
+ * Infer from animal + soft cute language / views / video cues — do not require
+ * the title to say "viral", "clip", TikTok, or YouTube.
+ */
 export function isCuteClip(text) {
   if (!ANIMALS.test(text)) return false;
-  if (NAMEDISH.test(text)) return false;
+  if (hasRealAnimalName(text)) return false;
   if (isBiotechAnimal(text)) return false;
   if (ODD_ANIMAL_HOOK.test(text)) return false;
-  return CUTE_VIRAL.test(text) && CUTE_MEDIA.test(text);
+  return CUTE_SOFT.test(text) || CUTE_MEDIA.test(text) || CUTE_VIRAL.test(text);
+}
+
+/** SpaceX/Tesla price/cost explainers — not mintable, even with an Elon word. */
+export function isPriceExplainer(text) {
+  const t = String(text || "");
+  if (!/\b(spacex|tesla|starship|starlink|falcon\s*9|elon|musk)\b/i.test(t)) return false;
+  if (NAMEDISH.test(t) || /\b(mascot|character|meme)\b/i.test(t)) return false;
+  return (
+    /\b(ticket prices?|price explainer|launch cost|how much .{0,28}(cost|price))\b/i.test(t) ||
+    (/\b(explainer|explains?)\b/i.test(t) && /\b(price|prices|cost|costs|ticket)\b/i.test(t))
+  );
+}
+
+/** Hash of this file — ingest full-rescores when it changes after a deploy. */
+export function miaulScoreVersion() {
+  const src = readFileSync(fileURLToPath(import.meta.url));
+  return createHash("sha256").update(src).digest("hex").slice(0, 16);
 }
 
 const TICKER_STOP = new Set([
@@ -111,8 +159,16 @@ function extractTickers(text) {
     if (joined.length < 3 || joined.length > 18) return;
     const ticker = joined.toUpperCase();
     if (TICKER_STOP.has(ticker)) return;
+    if (why === "proper-noun" && words.every((w) => ANIMALS.test(w) || BREED_MOD.test(w))) {
+      const namedContext = NAMEDISH.test(text) || /\b(mascot|meme|character|companion|persona)\b/i.test(text);
+      if (!namedContext) return;
+    }
     if (!tickers.has(ticker)) tickers.set(ticker, { ticker, label: clean, why });
   };
+
+  for (const m of text.matchAll(nameTheAnimalRe())) {
+    if (!GENERIC_NAME_LEAD.test(m[1])) add(m[1], "name-the-animal");
+  }
 
   for (const m of text.matchAll(/[“"]([A-Za-z0-9][A-Za-z0-9 .'-]{1,28})[”"]/g)) {
     if (looksLikeName(m[1])) add(m[1], "quoted-name");
@@ -149,7 +205,9 @@ function prose(text) {
 function detectOverlays(text) {
   const t = text.toLowerCase();
   const hits = [];
-  if (/\b(elon|musk|spacex|tesla|neuralink|xai|starlink|starship|boring company|doge\.gov)\b/i.test(t)) {
+  if (isPriceExplainer(text)) {
+    /* price/cost explainers are not an Elon overlay */
+  } else if (/\b(elon|musk|spacex|tesla|neuralink|xai|starlink|starship|boring company|doge\.gov)\b/i.test(t)) {
     hits.push("elon");
   } else if (/\bmars\b/i.test(t) && /\b(city|colony|base|roadmap|called|named)\b/i.test(t)) {
     hits.push("elon");
@@ -174,6 +232,7 @@ function detectOverlays(text) {
   }
   if (ANIMALS.test(text) && !DULL.test(text) && !isCuteClip(text) && (
     NAMEDISH.test(text) ||
+    hasRealAnimalName(text) ||
     isBiotechAnimal(text) ||
     /\b(mascot|escaped|rogue|journey|euthanasia|petition|companion|character|unnamed|spotted|walked|abandoned|record|discovered)\b/i.test(t)
   )) {
@@ -232,7 +291,7 @@ function axisRare(text) {
 function axisHeat(text) {
   let n = 0;
   if (/\b(viral|million(?:s)? of views|trending|#1 trending|upvotes?|shit[- ]ton of tweets|flood of tweets)\b/i.test(text)) n += 12;
-  if (/\b(petition|change\.org|documentary|prize|won)\b/i.test(text)) n += 8;
+  if (/\b(petition|change\.org|documentary|prize)\b/i.test(text)) n += 8;
   if (/\b(the next |version of|just like |analogue|analog|similar to the)\b/i.test(text)) n += 8;
   if (/\b(removed|killed the feature|banned|took over)\b/i.test(text) && /\b(meme|memes)\b/i.test(text)) n += 10;
   return Math.min(20, n);
@@ -280,6 +339,10 @@ function penalties(text, overlays) {
   if (isCuteClip(text)) {
     n -= 35;
     reasons.push("cute clip");
+  }
+  if (isPriceExplainer(text)) {
+    n -= 25;
+    reasons.push("price explainer");
   }
   if (/\bfalcon\s*9\b|\blion nebula\b/i.test(text)) {
     n -= 20;
@@ -456,6 +519,20 @@ export const MIAUL_CALIBRATION = [
   {
     id: "leonardo-clip",
     text: `This golden retriever swimming in the ocean is going viral with millions of views on TikTok. Cute dog clip already has 20 million views.`,
+    wantHit: false,
+  },
+  {
+    id: "leonardo-soft",
+    text: `Adorable Golden Retriever Spotted Swimming in the Ocean. Cute Puppy Melts Hearts.`,
+    wantHit: false,
+  },
+  {
+    id: "leonardo-named",
+    text: `A Golden Retriever Named Leonardo Swims at Sunset after scientists found him on a record journey`,
+  },
+  {
+    id: "spacex-wont-price",
+    text: `SpaceX explains why Starship ticket prices won't fall this year`,
     wantHit: false,
   },
 ];

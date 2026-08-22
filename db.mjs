@@ -268,6 +268,24 @@ function likeQuery(q) {
   return `%${String(q).replace(/[%_]/g, "")}%`;
 }
 
+export function persistMiaulScore(db, id, scored) {
+  db.prepare(
+    `UPDATE stories
+     SET miaul_score = ?, miaul_template = ?, miaul_tickers = ?, miaul_reasons = ?,
+         narrative_grade = ?, narrative_band = ?, overlay_json = ?
+     WHERE id = ?`
+  ).run(
+    scored.score,
+    scored.template,
+    JSON.stringify(scored.tickers),
+    JSON.stringify(scored.reasons),
+    scored.grade ?? 0,
+    scored.band || "",
+    JSON.stringify((scored.overlays || []).map((o) => o.id)),
+    id
+  );
+}
+
 export function rescoreMiaul(db, { days = 3 } = {}) {
   let rows;
   if (!days) {
@@ -279,30 +297,14 @@ export function rescoreMiaul(db, { days = 3 } = {}) {
         WHERE COALESCE(published_at, fetched_at) >= ?`
     ).all(cutoff);
   }
-  const upd = db.prepare(
-    `UPDATE stories
-     SET miaul_score = ?, miaul_template = ?, miaul_tickers = ?, miaul_reasons = ?,
-         narrative_grade = ?, narrative_band = ?, overlay_json = ?
-     WHERE id = ?`
-  );
   db.exec("BEGIN");
   try {
     for (const row of rows) {
-      const scored = scoreMiaul({
+      persistMiaulScore(db, row.id, scoreMiaul({
         title: row.title,
         snippet: row.snippet,
         publishedAt: row.published_at,
-      });
-      upd.run(
-        scored.score,
-        scored.template,
-        JSON.stringify(scored.tickers),
-        JSON.stringify(scored.reasons),
-        scored.grade ?? 0,
-        scored.band || "",
-        JSON.stringify((scored.overlays || []).map((o) => o.id)),
-        row.id
-      );
+      }));
     }
     db.exec("COMMIT");
   } catch (err) {
