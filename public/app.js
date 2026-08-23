@@ -474,7 +474,7 @@ function watchNode(story) {
 }
 
 function alreadyPosted(story) {
-  return Boolean(story.discord_posted_at) && story.discord_posted_at !== "backfill";
+  return /^\d{4}-\d{2}-\d{2}T/.test(String(story.discord_posted_at || ""));
 }
 
 function discordActions(story) {

@@ -284,10 +284,15 @@ export async function postManual({ title = "", body = "", url = "", test = false
   return { ok: true, test: Boolean(test) };
 }
 
+/** True only for a real send receipt. `skip` / `backfill` are not posts. */
+export function isDiscordPosted(value) {
+  return /^\d{4}-\d{2}-\d{2}T/.test(String(value || ""));
+}
+
 export async function postStory(db, story, { force = false, test = false } = {}) {
   const webhook = pickWebhook(test);
   if (!story) throw new Error("story not found");
-  if (!test && !force && story.discord_posted_at && story.discord_posted_at !== "backfill") {
+  if (!test && !force && isDiscordPosted(story.discord_posted_at)) {
     return { ok: true, skipped: true, postedAt: story.discord_posted_at };
   }
   const extraBody = await redditSelftext(story.url);
@@ -344,7 +349,14 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
       publishedAt: story.published_at,
     });
     persistMiaulScore(db, story.id, scored);
-    if (!isAutoMiaulHit(scored) || scored.score < MIAUL_AUTO_MIN || (scored.band !== "hot" && scored.band !== "rare")) {
+    if (
+      !isAutoMiaulHit(scored) ||
+      scored.score < MIAUL_AUTO_MIN ||
+      (scored.band !== "hot" && scored.band !== "rare") ||
+      scored.band === "dead" ||
+      scored.band === "boring"
+    ) {
+      // Marker only — not a send. Manual postStory still works.
       db.prepare("UPDATE stories SET discord_posted_at = 'skip' WHERE id = ?").run(story.id);
       continue;
     }
