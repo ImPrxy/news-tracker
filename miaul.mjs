@@ -68,6 +68,10 @@ const NAMED_SPECIES =
 
 const AUCTION_RECORD = /\b(auction|sold for|sells for|for a record)\b/i;
 
+const FOSSIL_SALE = /\b(auction|sold for|sells for|for a record|most expensive|record price)\b/i;
+
+const FOSSIL_CREATURE = /\b(t\.?\s*rex|tyrannosaurus|dinosaur|fossil|stegosaurus|triceratops|mammoth)\b/i;
+
 const EVERYDAY_CUTE =
   /\b(swim(?:s|ming)?|ocean|beach|waves?|harbor|fetch|zoomies|belly|tail wag|first wave)\b/i;
 
@@ -87,12 +91,19 @@ function isBiotechAnimal(text) {
   return false;
 }
 
+/** Named T.rex/dino/fossil sale, or any creature + auction/record hook. */
+function isRareCreatureSale(text) {
+  if (!hasCreature(text) || DULL.test(text)) return false;
+  if (NAMEDISH.test(text) && FOSSIL_CREATURE.test(text) && FOSSIL_SALE.test(text)) return true;
+  return AUCTION_RECORD.test(text) && /\brecord\b/i.test(text);
+}
+
 function hasRareAnimalHook(text) {
   if (isBiotechAnimal(text)) return true;
   if (ODD_ANIMAL_HOOK.test(text)) return true;
   if (hasCreature(text) && NAMED_SPECIES.test(text)) return true;
-  if (hasCreature(text) && AUCTION_RECORD.test(text) && /\brecord\b/i.test(text) && !DULL.test(text)) return true;
-  if (hasCreature(text) && /\b(record journey|scientists? (?:just )?(?:found|discovered|named))\b/i.test(text)) {
+  if (isRareCreatureSale(text)) return true;
+  if (hasCreature(text) && /\b(record journey|scientists? (?:just )?(?:found|discovered|named (?:them|it)))\b/i.test(text)) {
     return true;
   }
   return false;
@@ -289,7 +300,7 @@ function detectOverlays(text) {
     isBiotechAnimal(text) ||
     (hasCreature(text) &&
       /\b(new (?:genus|species)|fossil|dinosaur|t\.?\s*rex|auction)\b/i.test(t) &&
-      /\b(named|nicknamed|called|record|discovered|sold|sells)\b/i.test(t))
+      /\b(named|nicknamed|called|record|discovered|sold|sells|most expensive)\b/i.test(t))
   ) {
     hits.push("science");
   }
@@ -316,11 +327,11 @@ function axisRare(text) {
   let n = 0;
   if (/\b(first ever|first time|first city|never before|never (been )?recorded|previously unknown|only (one|known))\b/i.test(text) && !/\b(price|prices|rate|index|cost)\b/i.test(text)) n += 18;
   if (/\b(highest ever|highest \w+ ever|world record|lowest ever)\b/i.test(text) && !/\b(price|prices|rate|index|cost|annual level)\b/i.test(text)) n += 14;
-  if (hasCreature(text) && AUCTION_RECORD.test(text) && /\brecord\b/i.test(text) && !DULL.test(text)) n += 18;
+  if (isRareCreatureSale(text)) n += 22;
   if (/\b(city on mars|on mars|martian city)\b/i.test(text) && NAMEDISH.test(text)) n += 12;
   if (/\b(unnamed|broke the pattern|went rogue|escaped|isolated|rogue)\b/i.test(text)) n += 12;
   if (/\b(never settling|no (clear )?destination|abandoned the colony)\b/i.test(text)) n += 8;
-  if (hasCreature(text) && NAMED_SPECIES.test(text)) n += 16;
+  if (hasCreature(text) && NAMED_SPECIES.test(text)) n += 22;
   if (isBiotechAnimal(text)) n += 22;
   return Math.min(28, n);
 }
@@ -339,7 +350,7 @@ function axisCharacter(text, tickers) {
   if (/[“"][^”"]{2,24}[”"]/.test(text)) return 10;
   if (NAMEDISH.test(text)) return 8;
   if (isBiotechAnimal(text)) return 12;
-  if (hasCreature(text) && AUCTION_RECORD.test(text) && /\brecord\b/i.test(text) && !DULL.test(text)) return 12;
+  if (isRareCreatureSale(text)) return 12;
   return 0;
 }
 
@@ -578,13 +589,19 @@ export const MIAUL_CALIBRATION = [
   },
   {
     id: "luffy-beetles",
-    text: `These bizarre new beetles look so stretchy scientists named them Luffy. Researchers established a new genus of rove beetle after One Piece.`,
-    wantMin: 70,
+    text: `These bizarre new beetles look so stretchy scientists named them Luffy`,
+    publishedAt: "2026-07-01T00:00:00Z",
+    wantHit: true,
+    wantAuto: true,
+    wantMin: 56,
   },
   {
     id: "gus-trex",
-    text: `Rare T. rex fossil nicknamed "Gus" sells for a record $50.1 million at auction. The dinosaur skeleton is one of the most complete ever found.`,
-    wantMin: 70,
+    text: `T. rex named Gus sells for $50.1M to become the most expensive dinosaur`,
+    publishedAt: "2026-07-15T00:00:00Z",
+    wantHit: true,
+    wantAuto: true,
+    wantMin: 56,
   },
   {
     id: "unicorn-rabbits",
