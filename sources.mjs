@@ -35,7 +35,7 @@ const sub = (name, category = "odd") => ({
   id: `reddit-${name.toLowerCase()}`,
   name: `r/${name}`,
   category,
-  url: `https://www.reddit.com/r/${name}/new/.rss`,
+  url: `https://www.reddit.com/r/${name}/hot/.rss`,
   kind: "reddit",
 });
 
