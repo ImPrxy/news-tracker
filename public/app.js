@@ -553,7 +553,65 @@ function fmtCount(n) {
   return String(Math.trunc(v));
 }
 
+const X_FEEDBACK = [
+  { id: "bad", label: "This was bad" },
+  { id: "okay", label: "This was okay" },
+  { id: "good", label: "This was good" },
+];
+
+function paintXFeedback(box, rating) {
+  for (const btn of box.querySelectorAll(".x-fb-btn")) {
+    const on = btn.dataset.rating === rating;
+    btn.classList.toggle("selected", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+
+function xFeedback(item) {
+  const box = document.createElement("div");
+  box.className = "x-feedback";
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Rate this find");
+  for (const r of X_FEEDBACK) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "x-fb-btn " + r.id;
+    btn.dataset.rating = r.id;
+    btn.textContent = r.label;
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (btn.disabled) return;
+      for (const b of box.querySelectorAll(".x-fb-btn")) b.disabled = true;
+      try {
+        const res = await fetch(`/api/x/${item.id}/feedback`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rating: r.id }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        const next = data.item || {};
+        item.rating = next.rating || r.id;
+        item.rated_at = next.rated_at || new Date().toISOString();
+        if (Object.prototype.hasOwnProperty.call(next, "note")) item.note = next.note;
+        paintXFeedback(box, item.rating);
+      } catch (err) {
+        btn.title = err.message || "Feedback failed";
+      } finally {
+        for (const b of box.querySelectorAll(".x-fb-btn")) b.disabled = false;
+      }
+    });
+    box.append(btn);
+  }
+  paintXFeedback(box, item.rating);
+  return box;
+}
+
 function xNode(item) {
+  const wrap = document.createElement("div");
+  wrap.className = "x-card";
+
   const a = document.createElement("a");
   a.className = "story";
   a.href = item.url;
@@ -603,7 +661,8 @@ function xNode(item) {
     }
     a.append(row);
   }
-  return a;
+  wrap.append(a, xFeedback(item));
+  return wrap;
 }
 
 function storyNode(story) {

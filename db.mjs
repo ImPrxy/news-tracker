@@ -87,6 +87,8 @@ function migrateKind(db) {
   if (!cols.includes("kind")) db.exec("ALTER TABLE feed_status ADD COLUMN kind TEXT NOT NULL DEFAULT 'rss'");
 }
 
+export const X_RATINGS = ["bad", "okay", "good"];
+
 /** Pulse POSTs curated X finds here. Dedicated table so Miaul/Discord stay untouched. */
 function migrateX(db) {
   db.exec(`
@@ -100,10 +102,18 @@ function migrateX(db) {
       fit_reason TEXT,
       criteria_tags TEXT,
       trend_id TEXT,
-      fetched_at TEXT
+      fetched_at TEXT,
+      rating TEXT,
+      rated_at TEXT,
+      note TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_x_items_time ON x_items(fetched_at DESC, id DESC);
   `);
+  const cols = db.prepare("PRAGMA table_info(x_items)").all().map((c) => c.name);
+  if (!cols.includes("rating")) db.exec("ALTER TABLE x_items ADD COLUMN rating TEXT");
+  if (!cols.includes("rated_at")) db.exec("ALTER TABLE x_items ADD COLUMN rated_at TEXT");
+  if (!cols.includes("note")) db.exec("ALTER TABLE x_items ADD COLUMN note TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_x_items_rating ON x_items(rating, rated_at DESC)");
 }
 
 function migrateWatch(db) {
@@ -515,10 +525,13 @@ function shapeXItem(row) {
     criteria_tags: parseXTags(row.criteria_tags),
     trend_id: row.trend_id || null,
     fetched_at: row.fetched_at || null,
+    rating: X_RATINGS.includes(row.rating) ? row.rating : null,
+    rated_at: row.rated_at || null,
+    note: row.note || null,
   };
 }
 
-const X_SELECT = `id, url, author_handle, text, likes, reposts, fit_reason, criteria_tags, trend_id, fetched_at`;
+const X_SELECT = `id, url, author_handle, text, likes, reposts, fit_reason, criteria_tags, trend_id, fetched_at, rating, rated_at, note`;
 
 export function upsertXItem(db, input = {}) {
   const url = String(input.url || "").trim();
@@ -587,4 +600,47 @@ export function queryXItems(db, { q = "", limit = 80, offset = 0 } = {}) {
      LIMIT ? OFFSET ?`
   ).all(...params, Number(limit), Number(offset));
   return { items: rows.map(shapeXItem), total };
+}
+
+export function setXFeedback(db, id, input = {}) {
+  const rating = String(input.rating || "").trim();
+  if (!rating) throw new Error("rating required");
+  if (!X_RATINGS.includes(rating)) throw new Error("invalid rating");
+  const prev = db.prepare(`SELECT ${X_SELECT} FROM x_items WHERE id = ?`).get(Number(id));
+  if (!prev) throw new Error("x item not found");
+  const now = new Date().toISOString();
+  const note = Object.prototype.hasOwnProperty.call(input, "note")
+    ? (String(input.note ?? "").trim().slice(0, 2000) || null)
+    : (prev.note || null);
+  db.prepare(`
+    UPDATE x_items SET rating = ?, rated_at = ?, note = ? WHERE id = ?
+  `).run(rating, now, note, Number(id));
+  const row = db.prepare(`SELECT ${X_SELECT} FROM x_items WHERE id = ?`).get(Number(id));
+  return { item: shapeXItem(row) };
+}
+
+export function queryXFeedbackSummary(db, { recentLimit = 50 } = {}) {
+  const counts = { bad: 0, okay: 0, good: 0 };
+  for (const row of db.prepare(
+    `SELECT rating, COUNT(*) AS n FROM x_items WHERE rating IN ('bad', 'okay', 'good') GROUP BY rating`
+  ).all()) {
+    counts[row.rating] = row.n;
+  }
+  const recent = db.prepare(
+    `SELECT ${X_SELECT} FROM x_items
+     WHERE rating IN ('bad', 'okay', 'good')
+     ORDER BY rated_at DESC, id DESC
+     LIMIT ?`
+  ).all(Number(recentLimit));
+  return {
+    counts,
+    recent: recent.map((row) => ({
+      url: row.url,
+      author: row.author_handle || "",
+      fitReason: row.fit_reason || "",
+      criteriaTags: parseXTags(row.criteria_tags),
+      rating: row.rating,
+      rated_at: row.rated_at || null,
+    })),
+  };
 }
