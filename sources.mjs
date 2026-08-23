@@ -84,8 +84,10 @@ export const FEEDS = [
 
   rss("verge", "The Verge", "tech", "https://www.theverge.com/rss/index.xml"),
   rss("verge-ai", "The Verge AI", "tech", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"),
+  rss("verge-space", "The Verge Space", "tech", "https://www.theverge.com/rss/space/index.xml"),
   rss("ars", "Ars Technica", "tech", "https://feeds.arstechnica.com/arstechnica/index"),
   rss("ars-ai", "Ars Technica AI", "tech", "https://arstechnica.com/ai/feed/"),
+  rss("ars-space", "Ars Technica Space", "tech", "https://arstechnica.com/space/feed/"),
   rss("wired", "Wired", "tech", "https://www.wired.com/feed/rss"),
   rss("wired-ai", "Wired AI", "tech", "https://www.wired.com/feed/tag/ai/latest/rss"),
   rss("techcrunch", "TechCrunch", "tech", "https://techcrunch.com/feed/"),
@@ -117,6 +119,8 @@ export const FEEDS = [
   rss("teslarati-neuralink", "Teslarati Neuralink", "tech", "https://www.teslarati.com/tag/neuralink/feed"),
   rss("teslarati-starlink", "Teslarati Starlink", "tech", "https://www.teslarati.com/tag/starlink/feed"),
   rss("teslarati-boring", "Teslarati Boring Company", "tech", "https://www.teslarati.com/tag/the-boring-company/feed"),
+  rss("spaceflightnow", "Spaceflight Now", "tech", "https://spaceflightnow.com/feed/"),
+  rss("everyday-astronaut-spacex", "Everyday Astronaut SpaceX", "tech", "https://everydayastronaut.com/category/spacex/feed/"),
   // Official YouTube channel Atom feeds (videos.xml).
   rss("yt-spacex", "YouTube SpaceX", "tech", "https://www.youtube.com/feeds/videos.xml?channel_id=UCtI0Hodo5o5dUb67FeUjDeA"),
   rss("yt-tesla", "YouTube Tesla", "tech", "https://www.youtube.com/feeds/videos.xml?channel_id=UC5WjFrtBdufl6CZojX3D8dQ"),
@@ -153,6 +157,9 @@ export const FEEDS = [
   rss("nwf-blog", "NWF Blog", "science", "https://blog.nwf.org/feed"),
   rss("wwf-stories", "WWF Stories", "science", "https://feeds.feedburner.com/WWFStories"),
   rss("cincinnati-zoo-news", "Cincinnati Zoo News", "science", "https://cincinnatizoo.org/news/feed"),
+  rss("wpz-blog", "Woodland Park Zoo Blog", "science", "https://blog.zoo.org/feeds/posts/default?alt=rss"),
+  rss("farm-sanctuary", "Farm Sanctuary", "science", "https://www.farmsanctuary.org/feed/"),
+  rss("mongabay", "Mongabay", "science", "https://news.mongabay.com/feed/"),
   rss("yt-thedodo", "YouTube The Dodo", "science", "https://www.youtube.com/feeds/videos.xml?channel_id=UCINb0wqPz-A0dV9nARjJlOQ"),
   rss("yt-natgeo-animals", "YouTube Nat Geo Animals", "science", "https://www.youtube.com/feeds/videos.xml?channel_id=UCDPk9MG2RexnOMGTD-YnSnA"),
   rss("yt-bbc-earth", "YouTube BBC Earth", "science", "https://www.youtube.com/feeds/videos.xml?channel_id=UCwmZiChSryoWQCZMIQezgTg"),
@@ -167,6 +174,7 @@ export const FEEDS = [
   rss("smithsonian-sci", "Smithsonian Science", "science", "https://www.smithsonianmag.com/rss/science-nature/"),
   rss("quanta-ai", "Quanta AI", "science", "https://www.quantamagazine.org/tag/artificial-intelligence/feed"),
 
+  rss("aeon", "Aeon", "odd", "https://aeon.co/feed.rss"),
   rss("atlas", "Atlas Obscura", "odd", "https://www.atlasobscura.com/feeds/latest"),
   rss("damn-interesting", "Damn Interesting", "odd", "https://www.damninteresting.com/feed/"),
   rss("futility-closet", "Futility Closet", "odd", "https://www.futilitycloset.com/feed/"),
