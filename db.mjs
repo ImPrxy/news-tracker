@@ -3,14 +3,67 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { MIAUL_MIN, scoreMiaul, DURABLE_NAMED_KEEP_SQL } from "./miaul.mjs";
+import { MIAUL_MIN, scoreMiaul, DURABLE_NAMED_PRUNE_SQL } from "./miaul.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = join(ROOT, "data");
 export const DB_PATH = join(DATA_DIR, "news.db");
 
+export const DISCORD_FP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Stable URL identity: host fold, no fragment, drop tracker query params. */
+export function canonicalStoryUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return s.toLowerCase();
+    u.hash = "";
+    u.username = "";
+    u.password = "";
+    u.hostname = u.hostname.replace(/^www\./i, "").toLowerCase();
+    const drop = [];
+    for (const key of [...u.searchParams.keys()]) {
+      if (/^(utm_|fbclid|gclid|mc_|spm$|ref$)/i.test(key)) drop.push(key);
+    }
+    for (const key of drop) u.searchParams.delete(key);
+    u.pathname = u.pathname.replace(/\/+$/, "") || "/";
+    return u.toString();
+  } catch {
+    return s.toLowerCase();
+  }
+}
+
+export function normalizeStoryTitle(title) {
+  return String(title || "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function storyHash(url) {
-  return createHash("sha256").update(url).digest("hex");
+  return createHash("sha256").update(canonicalStoryUrl(url) || String(url || "")).digest("hex");
+}
+
+function rawStoryHash(url) {
+  return createHash("sha256").update(String(url || "")).digest("hex");
+}
+
+function fingerprintDigest(kind, value) {
+  return createHash("sha256").update(`${kind}:${value}`).digest("hex");
+}
+
+export function discordFingerprintKeys(story) {
+  const keys = [];
+  const canon = canonicalStoryUrl(story?.url);
+  if (canon) keys.push({ kind: "url", fingerprint: fingerprintDigest("url", canon) });
+  const title = normalizeStoryTitle(story?.watch?.headline || story?.title);
+  if (title.length >= 12) {
+    keys.push({ kind: "title", fingerprint: fingerprintDigest("title", title) });
+  }
+  return keys;
 }
 
 export function openDb(path = DB_PATH) {
@@ -57,6 +110,7 @@ export function openDb(path = DB_PATH) {
   migrateKind(db);
   migrateWatch(db);
   migrateDiscord(db);
+  migrateDiscordFingerprints(db);
   migrateX(db);
   return db;
 }
@@ -66,6 +120,108 @@ function migrateDiscord(db) {
   if (cols.includes("discord_posted_at")) return;
   db.exec("ALTER TABLE stories ADD COLUMN discord_posted_at TEXT");
   db.exec("UPDATE stories SET discord_posted_at = 'backfill' WHERE discord_posted_at IS NULL");
+}
+
+function migrateDiscordFingerprints(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS discord_post_fingerprints (
+      fingerprint TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      story_id INTEGER,
+      posted_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_discord_fp_posted ON discord_post_fingerprints(posted_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_discord_fp_story ON discord_post_fingerprints(story_id);
+    CREATE INDEX IF NOT EXISTS idx_stories_url ON stories(url);
+  `);
+  const posted = db.prepare(`
+    SELECT id, title, url, discord_posted_at FROM stories
+     WHERE discord_posted_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'
+  `).all();
+  for (const row of posted) {
+    recordDiscordFingerprints(db, row, row.discord_posted_at);
+  }
+}
+
+export function recordDiscordFingerprints(db, story, postedAt) {
+  const when = String(postedAt || new Date().toISOString());
+  const insert = db.prepare(`
+    INSERT INTO discord_post_fingerprints (fingerprint, kind, story_id, posted_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(fingerprint) DO UPDATE SET
+      story_id = excluded.story_id,
+      posted_at = excluded.posted_at
+  `);
+  for (const key of discordFingerprintKeys(story)) {
+    insert.run(key.fingerprint, key.kind, story?.id ?? null, when);
+  }
+}
+
+export function markStoryDiscordReceipt(db, storyId, postedAt) {
+  db.prepare("UPDATE stories SET discord_posted_at = ? WHERE id = ?").run(postedAt, storyId);
+}
+
+export function findRecentDiscordFingerprint(db, story, { forever = false } = {}) {
+  const cutoff = new Date(Date.now() - DISCORD_FP_WINDOW_MS).toISOString();
+  if (story?.id) {
+    const byId = forever
+      ? db.prepare(`
+          SELECT fingerprint, kind, story_id, posted_at
+            FROM discord_post_fingerprints
+           WHERE story_id = ?
+           ORDER BY posted_at DESC LIMIT 1
+        `).get(story.id)
+      : db.prepare(`
+          SELECT fingerprint, kind, story_id, posted_at
+            FROM discord_post_fingerprints
+           WHERE story_id = ? AND posted_at >= ?
+           ORDER BY posted_at DESC LIMIT 1
+        `).get(story.id, cutoff);
+    if (byId) return byId;
+  }
+  for (const key of discordFingerprintKeys(story)) {
+    const row = forever
+      ? db.prepare(`
+          SELECT fingerprint, kind, story_id, posted_at
+            FROM discord_post_fingerprints
+           WHERE fingerprint = ?
+        `).get(key.fingerprint)
+      : db.prepare(`
+          SELECT fingerprint, kind, story_id, posted_at
+            FROM discord_post_fingerprints
+           WHERE fingerprint = ? AND posted_at >= ?
+        `).get(key.fingerprint, cutoff);
+    if (row) return row;
+  }
+  return null;
+}
+
+function findExistingStory(db, feed, item) {
+  const canon = canonicalStoryUrl(item.url);
+  const hashes = [...new Set([storyHash(item.url), rawStoryHash(item.url)].filter(Boolean))];
+  if (hashes.length) {
+    const byHash = db.prepare(
+      `SELECT id, hash, url, discord_posted_at FROM stories WHERE hash IN (${hashes.map(() => "?").join(",")})`
+    ).get(...hashes);
+    if (byHash) return byHash;
+  }
+  const urls = [...new Set([item.url, canon].filter(Boolean))];
+  if (urls.length) {
+    const byUrl = db.prepare(
+      `SELECT id, hash, url, discord_posted_at FROM stories WHERE url IN (${urls.map(() => "?").join(",")})`
+    ).get(...urls);
+    if (byUrl) return byUrl;
+  }
+  const norm = normalizeStoryTitle(item.title);
+  if (norm.length >= 16 && feed?.id) {
+    const rows = db.prepare(
+      `SELECT id, hash, url, title, discord_posted_at FROM stories
+        WHERE source_id = ?
+        ORDER BY id DESC LIMIT 120`
+    ).all(feed.id);
+    return rows.find((row) => normalizeStoryTitle(row.title) === norm) || null;
+  }
+  return null;
 }
 
 function migrateMiaul(db) {
@@ -195,48 +351,75 @@ export function getMeta(db, key) {
 export function upsertStories(db, feed, items) {
   const now = new Date().toISOString();
   const insert = db.prepare(`
-    INSERT OR IGNORE INTO stories
+    INSERT INTO stories
       (hash, source_id, source_name, category, title, url, snippet, published_at, fetched_at, watch_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  const scoreUpd = db.prepare(`
+  const touch = db.prepare(`
     UPDATE stories
-       SET miaul_score = ?, miaul_template = ?, miaul_tickers = ?, miaul_reasons = ?,
-           narrative_grade = ?, narrative_band = ?, overlay_json = ?
-     WHERE hash = ?
+       SET title = ?,
+           snippet = ?,
+           fetched_at = ?,
+           published_at = CASE WHEN published_at IS NULL OR published_at = '' THEN ? ELSE published_at END,
+           watch_json = CASE WHEN ? != '' THEN ? ELSE watch_json END
+     WHERE id = ?
   `);
   let inserted = 0;
   db.exec("BEGIN");
   try {
     for (const item of items) {
-      const result = insert.run(
-        storyHash(item.url),
-        feed.id,
-        feed.name,
-        feed.category,
-        item.title,
-        item.url,
-        item.snippet || "",
-        item.publishedAt,
-        now,
-        item.watchJson || ""
-      );
-      if (result.changes) inserted += 1;
-      const scored = scoreMiaul({
+      const hash = storyHash(item.url);
+      let existing = findExistingStory(db, feed, item);
+      let storyId = existing?.id ?? null;
+      if (storyId) {
+        touch.run(
+          item.title,
+          item.snippet || "",
+          now,
+          item.publishedAt,
+          item.watchJson || "",
+          item.watchJson || "",
+          storyId
+        );
+      } else {
+        try {
+          const result = insert.run(
+            hash,
+            feed.id,
+            feed.name,
+            feed.category,
+            item.title,
+            item.url,
+            item.snippet || "",
+            item.publishedAt,
+            now,
+            item.watchJson || ""
+          );
+          storyId = Number(result.lastInsertRowid);
+          inserted += 1;
+        } catch {
+          existing = findExistingStory(db, feed, item)
+            || db.prepare("SELECT id FROM stories WHERE hash = ?").get(hash);
+          storyId = existing?.id ?? null;
+          if (storyId) {
+            touch.run(
+              item.title,
+              item.snippet || "",
+              now,
+              item.publishedAt,
+              item.watchJson || "",
+              item.watchJson || "",
+              storyId
+            );
+          }
+        }
+      }
+      if (!storyId) continue;
+      persistMiaulScore(db, storyId, scoreMiaul({
         title: item.title,
         snippet: item.snippet || "",
         publishedAt: item.publishedAt,
-      });
-      scoreUpd.run(
-        scored.score,
-        scored.template,
-        JSON.stringify(scored.tickers),
-        JSON.stringify(scored.reasons),
-        scored.grade ?? 0,
-        scored.band || "",
-        JSON.stringify((scored.overlays || []).map((o) => o.id)),
-        storyHash(item.url)
-      );
+      }));
     }
     db.exec("COMMIT");
   } catch (err) {
@@ -288,12 +471,13 @@ export function pruneStaleSources(db, feedIds) {
 
 export function pruneOld(db, days = 14) {
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-  // Keep unposted named-animal auto hits so Luffy/Gus-style stories
-  // survive an old published_at until Discord actually sends them.
+  // Age by last seen (fetched_at), not article published_at. Feeds keep
+  // serving old-dated items; published_at prune was delete+reinsert churn
+  // that minted new ids and reset Discord receipts (Gus/Luffy loop).
   return db.prepare(
     `DELETE FROM stories
-     WHERE COALESCE(published_at, fetched_at) < ?
-       AND NOT (${DURABLE_NAMED_KEEP_SQL})`
+     WHERE fetched_at < ?
+       AND NOT (${DURABLE_NAMED_PRUNE_SQL})`
   ).run(cutoff).changes;
 }
 
