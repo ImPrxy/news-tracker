@@ -11,7 +11,7 @@ import { extname, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FEEDS, CATEGORIES, CHANNELS, KINDS } from "./sources.mjs";
 import { WATCHES } from "./watches.mjs";
-import { DATA_DIR, listSources, openDb, queryStories, trackerStatus, getStoryById } from "./db.mjs";
+import { DATA_DIR, listSources, openDb, queryStories, queryXItems, upsertXItem, trackerStatus, getStoryById } from "./db.mjs";
 import { MIAUL_TEMPLATES } from "./miaul.mjs";
 import { runIngest } from "./ingest.mjs";
 import { discordStatus, postManual, postStory, sendTest } from "./discord.mjs";
@@ -198,6 +198,34 @@ const server = createServer(async (req, res) => {
 
   if (url.pathname === "/api/stories" && req.method === "GET") {
     sendJson(res, 200, { ...queryStories(db, readQuery(url)), status: snapshot() });
+    return;
+  }
+
+  // Pulse curated X finds. POST body: { url, authorHandle|author_handle, text|summary,
+  // likes, reposts, fitReason|fit_reason, criteriaTags|criteria_tags, trendId|trend_id }
+  if (url.pathname === "/api/x" && req.method === "GET") {
+    sendJson(res, 200, {
+      ...queryXItems(db, {
+        q: (url.searchParams.get("q") || "").trim().slice(0, 200),
+        limit: Math.min(200, Math.max(1, Number(url.searchParams.get("limit") || 80))),
+        offset: Math.max(0, Number(url.searchParams.get("offset") || 0)),
+      }),
+      status: snapshot(),
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/x" && req.method === "POST") {
+    try {
+      const body = await readJson(req);
+      const result = upsertXItem(db, body);
+      broadcast();
+      sendJson(res, result.created ? 201 : 200, result);
+    } catch (err) {
+      const msg = err.message || "x upsert failed";
+      const status = /required|invalid|bad json|body too large/i.test(msg) ? 400 : 500;
+      sendJson(res, status, { error: msg });
+    }
     return;
   }
 

@@ -79,10 +79,14 @@ function renderCounts() {
   } else if (state.channel === "watch") {
     if (s.watch != null) parts.push(`${s.watch.toLocaleString()} detections`);
     if (s.stories != null) parts.push(`${s.stories.toLocaleString()} in wire`);
+  } else if (state.channel === "x") {
+    if (s.x != null) parts.push(`${s.x.toLocaleString()} X finds`);
+    if (s.stories != null) parts.push(`${s.stories.toLocaleString()} in wire`);
   } else {
     if (s.stories != null) parts.push(`${s.stories.toLocaleString()} stories`);
     if (s.miaul) parts.push(`${s.miaul} miaul`);
     if (s.watch) parts.push(`${s.watch} watch`);
+    if (s.x) parts.push(`${s.x} x`);
   }
   if (s.ok != null) parts.push(`${s.ok} feeds ok`);
   if (s.fail) parts.push(`${s.fail} failed`);
@@ -99,8 +103,12 @@ function setChannel(id, { keepSource = false } = {}) {
   if (!keepSource) state.source = "";
   document.body.classList.toggle("miaul", id === "miaul");
   document.body.classList.toggle("watch", id === "watch");
+  document.body.classList.toggle("x", id === "x");
   const active = state.channels.find((c) => c.id === id);
   if (active) kickerEl.textContent = active.kicker || "";
+  if (searchInput) {
+    searchInput.placeholder = id === "x" ? "Search X finds  /" : "Search headlines  /";
+  }
 }
 
 function renderChannels() {
@@ -111,6 +119,7 @@ function renderChannels() {
     btn.className = "channel"
       + (ch.id === "miaul" ? " miaul" : "")
       + (ch.id === "watch" ? " watch" : "")
+      + (ch.id === "x" ? " x" : "")
       + (state.channel === ch.id ? " active" : "");
     btn.textContent = ch.label;
     btn.addEventListener("click", () => {
@@ -121,13 +130,14 @@ function renderChannels() {
   }
   document.body.classList.toggle("miaul", state.channel === "miaul");
   document.body.classList.toggle("watch", state.channel === "watch");
+  document.body.classList.toggle("x", state.channel === "x");
   const active = state.channels.find((c) => c.id === state.channel);
   if (active) kickerEl.textContent = active.kicker;
 }
 
 function renderCats() {
   catsEl.replaceChildren();
-  if (state.channel === "watch") return;
+  if (state.channel === "watch" || state.channel === "x") return;
   const chips = state.channel === "miaul" ? state.templates : state.categories;
   for (const cat of chips) {
     const btn = document.createElement("button");
@@ -203,6 +213,19 @@ function appendSourceGroup(label, members) {
 function renderSources() {
   sourcesEl.replaceChildren();
   clearSource.hidden = !state.source;
+  const railTitle = document.querySelector(".rail-head h2");
+  if (railTitle) railTitle.textContent = state.channel === "x" ? "X feed" : "Sources";
+  if (state.channel === "x") {
+    clearSource.hidden = true;
+    const heading = document.createElement("p");
+    heading.className = "source-group";
+    heading.textContent = "Pulse";
+    const note = document.createElement("p");
+    note.className = "x-rail-note";
+    note.textContent = "Curated finds posted locally. The tracker does not scrape X.";
+    sourcesEl.append(heading, note);
+    return;
+  }
   const rows = state.sources.filter((src) => {
     if (state.channel === "watch") return src.kind === "watch";
     if (src.kind === "watch") return false;
@@ -522,7 +545,69 @@ function discordBtn(story, test) {
   return btn;
 }
 
+function fmtCount(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "";
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(v >= 10_000_000 ? 0 : 1)}M`;
+  if (v >= 1000) return `${(v / 1000).toFixed(v >= 10_000 ? 0 : 1)}k`;
+  return String(Math.trunc(v));
+}
+
+function xNode(item) {
+  const a = document.createElement("a");
+  a.className = "story";
+  a.href = item.url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  const author = document.createElement("span");
+  const handle = String(item.author_handle || "").replace(/^@+/, "");
+  author.textContent = handle ? `@${handle}` : "X";
+  meta.append(author);
+  const time = document.createElement("span");
+  time.className = "time";
+  time.textContent = rel(item.fetched_at);
+  meta.append(time);
+  const bits = [];
+  if (item.likes != null) bits.push(`${fmtCount(item.likes)} likes`);
+  if (item.reposts != null) bits.push(`${fmtCount(item.reposts)} reposts`);
+  if (bits.length) {
+    const eng = document.createElement("span");
+    eng.className = "x-eng";
+    eng.textContent = bits.join(" · ");
+    meta.append(eng);
+  }
+
+  const title = document.createElement("h3");
+  title.className = "title";
+  title.textContent = esc(item.text || item.url);
+  a.append(meta, title);
+
+  if (item.fit_reason) {
+    const why = document.createElement("p");
+    why.className = "why";
+    why.textContent = item.fit_reason;
+    a.append(why);
+  }
+  const tags = item.criteria_tags || [];
+  if (tags.length) {
+    const row = document.createElement("div");
+    row.className = "tickers";
+    for (const t of tags) {
+      const chip = document.createElement("span");
+      chip.className = "ticker";
+      chip.textContent = t;
+      row.append(chip);
+    }
+    a.append(row);
+  }
+  return a;
+}
+
 function storyNode(story) {
+  if (state.channel === "x") return xNode(story);
   const kind = sourceKind(story.source_id);
   if (kind === "watch" || state.channel === "watch") return watchNode(story);
 
@@ -609,7 +694,7 @@ function renderList(items, append) {
   if (state.status.refreshing && !state.source && !state.q && shown === 0 && !state.total) {
     copy.textContent = "Fetching feeds…";
   } else if (state.q) {
-    copy.textContent = "No matching headlines.";
+    copy.textContent = state.channel === "x" ? "No matching X finds." : "No matching headlines.";
   } else if (state.source && state.channel === "miaul") {
     copy.textContent = `No Miaul hits from ${name}.`;
   } else if (state.source && state.channel === "watch") {
@@ -620,6 +705,8 @@ function renderList(items, append) {
     copy.textContent = "No Miaul/Liz-shaped stories in the current window.";
   } else if (state.channel === "watch") {
     copy.textContent = "No site diffs yet. The first pass stores a baseline.";
+  } else if (state.channel === "x") {
+    copy.textContent = "No X finds yet. Pulse POSTs curated posts to /api/x.";
   } else {
     copy.textContent = "No stories yet.";
   }
@@ -640,10 +727,12 @@ function renderList(items, append) {
 
 async function load(reset) {
   const offset = reset ? 0 : state.stories.length;
-  const data = await getJson(`/api/stories?${params(offset)}`);
+  const path = state.channel === "x" ? "/api/x" : "/api/stories";
+  const data = await getJson(`${path}?${params(offset)}`);
   state.status = data.status || state.status;
   state.total = data.total;
-  state.stories = reset ? data.stories : state.stories.concat(data.stories);
+  const rows = state.channel === "x" ? (data.items || []) : (data.stories || []);
+  state.stories = reset ? rows : state.stories.concat(rows);
   state.dirty = false;
   newBar.hidden = true;
   if (data.source_counts) {
@@ -655,7 +744,7 @@ async function load(reset) {
   renderCats();
   renderSources();
   renderCounts();
-  renderList(data.stories, !reset);
+  renderList(rows, !reset);
 }
 
 async function loadSources() {
@@ -664,6 +753,7 @@ async function loadSources() {
     { id: "wire", label: "Wire", kicker: "Local · RSS · Reddit · Headlines only" },
     { id: "miaul", label: "Miaul", kicker: "Narrative grade × Elon / gov / justice / animals" },
     { id: "watch", label: "Watch", kicker: "Site diffs · public HTML/JS · allowlist" },
+    { id: "x", label: "X", kicker: "Pulse curated finds · local POST" },
   ];
   state.categories = data.categories;
   state.templates = data.templates || [];
@@ -800,8 +890,16 @@ const events = new EventSource("/api/events");
 events.addEventListener("message", (ev) => {
   const next = JSON.parse(ev.data);
   const wasRefreshing = state.status.refreshing;
+  const prevXAt = state.status.lastXAt;
   state.status = next;
   renderCounts();
+  if (state.channel === "x" && next.lastXAt && next.lastXAt !== prevXAt) {
+    if (window.scrollY < 80) load(true);
+    else {
+      state.dirty = true;
+      newBar.hidden = false;
+    }
+  }
   if (wasRefreshing && !next.refreshing) {
     loadSources();
     if (window.scrollY < 80) load(true);

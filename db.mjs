@@ -57,6 +57,7 @@ export function openDb(path = DB_PATH) {
   migrateKind(db);
   migrateWatch(db);
   migrateDiscord(db);
+  migrateX(db);
   return db;
 }
 
@@ -84,6 +85,25 @@ function migrateMiaul(db) {
 function migrateKind(db) {
   const cols = db.prepare("PRAGMA table_info(feed_status)").all().map((c) => c.name);
   if (!cols.includes("kind")) db.exec("ALTER TABLE feed_status ADD COLUMN kind TEXT NOT NULL DEFAULT 'rss'");
+}
+
+/** Pulse POSTs curated X finds here. Dedicated table so Miaul/Discord stay untouched. */
+function migrateX(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS x_items (
+      id INTEGER PRIMARY KEY,
+      url TEXT UNIQUE NOT NULL,
+      author_handle TEXT,
+      text TEXT,
+      likes INTEGER,
+      reposts INTEGER,
+      fit_reason TEXT,
+      criteria_tags TEXT,
+      trend_id TEXT,
+      fetched_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_x_items_time ON x_items(fetched_at DESC, id DESC);
+  `);
 }
 
 function migrateWatch(db) {
@@ -446,7 +466,8 @@ export function trackerStatus(db) {
       (SELECT COUNT(*) FROM stories
         WHERE category != 'watch'
           AND miaul_template != 'weak-misc' AND miaul_score >= ${MIAUL_MIN}) AS miaul,
-      (SELECT COUNT(*) FROM stories WHERE category = 'watch') AS watch
+      (SELECT COUNT(*) FROM stories WHERE category = 'watch') AS watch,
+      (SELECT COUNT(*) FROM x_items) AS x
   `).get();
   return {
     stories: counts.stories,
@@ -455,7 +476,104 @@ export function trackerStatus(db) {
     fail: counts.fail,
     miaul: counts.miaul,
     watch: counts.watch,
+    x: counts.x,
     lastRefreshAt: getMeta(db, "last_refresh_at"),
+    lastXAt: getMeta(db, "last_x_at"),
     lastError: getMeta(db, "last_error"),
   };
+}
+
+function parseXTags(raw) {
+  if (Array.isArray(raw)) return raw.map((t) => String(t).trim()).filter(Boolean);
+  if (typeof raw === "string") {
+    const s = raw.trim();
+    if (!s) return [];
+    try {
+      const parsed = JSON.parse(s);
+      if (Array.isArray(parsed)) return parsed.map((t) => String(t).trim()).filter(Boolean);
+    } catch { /* comma list or single tag */ }
+    return s.split(",").map((t) => t.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function asIntOrNull(v) {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.trunc(n) : null;
+}
+
+function shapeXItem(row) {
+  return {
+    id: row.id,
+    url: row.url,
+    author_handle: row.author_handle || "",
+    text: row.text || "",
+    likes: row.likes,
+    reposts: row.reposts,
+    fit_reason: row.fit_reason || "",
+    criteria_tags: parseXTags(row.criteria_tags),
+    trend_id: row.trend_id || null,
+    fetched_at: row.fetched_at || null,
+  };
+}
+
+const X_SELECT = `id, url, author_handle, text, likes, reposts, fit_reason, criteria_tags, trend_id, fetched_at`;
+
+export function upsertXItem(db, input = {}) {
+  const url = String(input.url || "").trim();
+  if (!url) throw new Error("url required");
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("invalid url");
+    }
+  } catch (err) {
+    if (err.message === "invalid url") throw err;
+    throw new Error("invalid url");
+  }
+  const author = String(input.authorHandle ?? input.author_handle ?? "").trim().replace(/^@+/, "");
+  const text = String(input.text ?? input.summary ?? "").trim();
+  const likes = asIntOrNull(input.likes);
+  const reposts = asIntOrNull(input.reposts);
+  const fitReason = String(input.fitReason ?? input.fit_reason ?? "").trim();
+  const tags = parseXTags(input.criteriaTags ?? input.criteria_tags);
+  const trendId = String(input.trendId ?? input.trend_id ?? "").trim() || null;
+  const now = new Date().toISOString();
+  const existed = db.prepare("SELECT id FROM x_items WHERE url = ?").get(url);
+  db.prepare(`
+    INSERT INTO x_items
+      (url, author_handle, text, likes, reposts, fit_reason, criteria_tags, trend_id, fetched_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(url) DO UPDATE SET
+      author_handle = excluded.author_handle,
+      text = excluded.text,
+      likes = excluded.likes,
+      reposts = excluded.reposts,
+      fit_reason = excluded.fit_reason,
+      criteria_tags = excluded.criteria_tags,
+      trend_id = excluded.trend_id,
+      fetched_at = excluded.fetched_at
+  `).run(url, author, text, likes, reposts, fitReason, JSON.stringify(tags), trendId, now);
+  setMeta(db, "last_x_at", now);
+  const row = db.prepare(`SELECT ${X_SELECT} FROM x_items WHERE url = ?`).get(url);
+  return { item: shapeXItem(row), created: !existed };
+}
+
+export function queryXItems(db, { q = "", limit = 80, offset = 0 } = {}) {
+  const where = [];
+  const params = [];
+  if (q) {
+    const like = likeQuery(q);
+    where.push("(author_handle LIKE ? COLLATE NOCASE OR text LIKE ? COLLATE NOCASE OR fit_reason LIKE ? COLLATE NOCASE)");
+    params.push(like, like, like);
+  }
+  const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM x_items ${clause}`).get(...params).n;
+  const rows = db.prepare(
+    `SELECT ${X_SELECT} FROM x_items ${clause}
+     ORDER BY fetched_at DESC, id DESC
+     LIMIT ? OFFSET ?`
+  ).all(...params, Number(limit), Number(offset));
+  return { items: rows.map(shapeXItem), total };
 }
