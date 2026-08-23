@@ -308,6 +308,55 @@ function migrateKind(db) {
 
 export const X_RATINGS = ["bad", "okay", "good"];
 
+/** Server-side guard. Pulse should still skip stale finds client-side. */
+export const X_MAX_AGE_HOURS = 24;
+
+const X_CREATED_AT_KEYS = [
+  "createdAt",
+  "created_at",
+  "postedAt",
+  "posted_at",
+  "tweetCreatedAt",
+  "tweet_created_at",
+  "tweetTime",
+  "tweet_time",
+];
+
+/** First matching Pulse timestamp field, or null if omitted. */
+export function parseXCreatedAt(input = {}) {
+  let raw;
+  for (const k of X_CREATED_AT_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(input, k) && input[k] != null && input[k] !== "") {
+      raw = input[k];
+      break;
+    }
+  }
+  if (raw === undefined) return null;
+  let ms;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    ms = raw < 1e12 ? raw * 1000 : raw;
+  } else {
+    ms = Date.parse(String(raw));
+  }
+  if (!Number.isFinite(ms)) throw new Error("invalid createdAt");
+  return new Date(ms).toISOString();
+}
+
+export function assertXItemFresh(createdAt, now = Date.now()) {
+  if (!createdAt) return;
+  const t = new Date(createdAt).getTime();
+  if (!Number.isFinite(t)) throw new Error("invalid createdAt");
+  const ageMs = now - t;
+  if (ageMs > X_MAX_AGE_HOURS * 60 * 60 * 1000) {
+    const err = new Error("too_old");
+    err.code = "too_old";
+    err.createdAt = new Date(t).toISOString();
+    err.ageHours = Math.round((ageMs / 3_600_000) * 10) / 10;
+    err.maxAgeHours = X_MAX_AGE_HOURS;
+    throw err;
+  }
+}
+
 /** Pulse POSTs curated X finds here. Dedicated table so Miaul/Discord stay untouched. */
 function migrateX(db) {
   db.exec(`
@@ -322,6 +371,7 @@ function migrateX(db) {
       criteria_tags TEXT,
       trend_id TEXT,
       fetched_at TEXT,
+      created_at TEXT,
       rating TEXT,
       rated_at TEXT,
       note TEXT
@@ -332,6 +382,7 @@ function migrateX(db) {
   if (!cols.includes("rating")) db.exec("ALTER TABLE x_items ADD COLUMN rating TEXT");
   if (!cols.includes("rated_at")) db.exec("ALTER TABLE x_items ADD COLUMN rated_at TEXT");
   if (!cols.includes("note")) db.exec("ALTER TABLE x_items ADD COLUMN note TEXT");
+  if (!cols.includes("created_at")) db.exec("ALTER TABLE x_items ADD COLUMN created_at TEXT");
   db.exec("CREATE INDEX IF NOT EXISTS idx_x_items_rating ON x_items(rating, rated_at DESC)");
 }
 
@@ -772,13 +823,14 @@ function shapeXItem(row) {
     criteria_tags: parseXTags(row.criteria_tags),
     trend_id: row.trend_id || null,
     fetched_at: row.fetched_at || null,
+    created_at: row.created_at || null,
     rating: X_RATINGS.includes(row.rating) ? row.rating : null,
     rated_at: row.rated_at || null,
     note: row.note || null,
   };
 }
 
-const X_SELECT = `id, url, author_handle, text, likes, reposts, fit_reason, criteria_tags, trend_id, fetched_at, rating, rated_at, note`;
+const X_SELECT = `id, url, author_handle, text, likes, reposts, fit_reason, criteria_tags, trend_id, fetched_at, created_at, rating, rated_at, note`;
 
 export function upsertXItem(db, input = {}) {
   const url = String(input.url || "").trim();
@@ -792,6 +844,8 @@ export function upsertXItem(db, input = {}) {
     if (err.message === "invalid url") throw err;
     throw new Error("invalid url");
   }
+  const suppliedCreated = parseXCreatedAt(input);
+  assertXItemFresh(suppliedCreated);
   const prev = db.prepare(`SELECT ${X_SELECT} FROM x_items WHERE url = ?`).get(url);
   const has = (...keys) => keys.some((k) => Object.prototype.hasOwnProperty.call(input, k));
   const author = String(
@@ -812,10 +866,11 @@ export function upsertXItem(db, input = {}) {
     ? (String(input.trendId ?? input.trend_id ?? "").trim() || null)
     : (prev?.trend_id || null);
   const now = new Date().toISOString();
+  const createdAt = suppliedCreated ?? prev?.created_at ?? null;
   db.prepare(`
     INSERT INTO x_items
-      (url, author_handle, text, likes, reposts, fit_reason, criteria_tags, trend_id, fetched_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (url, author_handle, text, likes, reposts, fit_reason, criteria_tags, trend_id, fetched_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(url) DO UPDATE SET
       author_handle = excluded.author_handle,
       text = excluded.text,
@@ -824,8 +879,9 @@ export function upsertXItem(db, input = {}) {
       fit_reason = excluded.fit_reason,
       criteria_tags = excluded.criteria_tags,
       trend_id = excluded.trend_id,
-      fetched_at = excluded.fetched_at
-  `).run(url, author, text, likes, reposts, fitReason, JSON.stringify(tags), trendId, now);
+      fetched_at = excluded.fetched_at,
+      created_at = excluded.created_at
+  `).run(url, author, text, likes, reposts, fitReason, JSON.stringify(tags), trendId, now, createdAt);
   setMeta(db, "last_x_at", now);
   const row = db.prepare(`SELECT ${X_SELECT} FROM x_items WHERE url = ?`).get(url);
   return { item: shapeXItem(row), created: !prev };

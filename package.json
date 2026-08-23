@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.mjs",
     "ingest": "node ingest.mjs",
-    "test": "node --test discord-dedupe.test.mjs",
+    "test": "node --test discord-dedupe.test.mjs x-freshness.test.mjs",
     "watch": "node watchdog.mjs",
     "autostart": "powershell -ExecutionPolicy Bypass -File install-autostart.ps1"
   }
