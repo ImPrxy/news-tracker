@@ -75,6 +75,11 @@ const FOSSIL_CREATURE = /\b(t\.?\s*rex|tyrannosaurus|dinosaur|fossil|stegosaurus
 const EVERYDAY_CUTE =
   /\b(swim(?:s|ming)?|ocean|beach|waves?|harbor|fetch|zoomies|belly|tail wag|first wave)\b/i;
 
+const CUTE_GRIEF =
+  /\b(griev(?:e|es|ed|ing)|heal(?:s|ed|ing)? after los|los(?:ing|t) .{0,28}best friend|rescued (?:kitten|kitty|cat|puppy|dog|pet) helps|helps .{0,40}(?:heal|griev))\b/i;
+
+const DODO_BRAND = /\bthe dodo\b/i;
+
 const GENERIC_NAME_LEAD =
   /^(The|This|That|These|Those|Meet|Watch|See|Save|From|With|After|When|While|Where|What|Your|Our|His|Her|Its|Their|Some|Many|Most|Each|Every|Another|Other|Adorable|Cute|Baby|Little|Tiny|Wild|Giant|Great|Good|Best|Viral|New)$/i;
 
@@ -126,12 +131,30 @@ export function hasRealAnimalName(text) {
 /**
  * Cute everyday/viral animal clip without a rare/odd/gene-edit/discovery hook.
  * A pet name alone does not save it. Infer from soft cute language, views/video,
- * or everyday swim/beach/ocean cues — the title does not need viral/clip/TikTok.
+ * everyday swim/beach/ocean cues, Dodo-style grief/rescue clips, or The Dodo
+ * branding — the title does not need viral/clip/TikTok.
  */
 export function isCuteClip(text) {
   if (!hasCreature(text)) return false;
   if (hasRareAnimalHook(text)) return false;
+  if (isBiotechAnimal(text) || isRareCreatureSale(text)) return false;
+  if (DODO_BRAND.test(text) || CUTE_GRIEF.test(text)) return true;
   return CUTE_SOFT.test(text) || CUTE_MEDIA.test(text) || CUTE_VIRAL.test(text) || EVERYDAY_CUTE.test(text);
+}
+
+/** Halo as a GPU / chip / NVIDIA product — not an animal name. */
+export function isHardwareHalo(text) {
+  const t = String(text || "");
+  if (!/\bhalo\b/i.test(t)) return false;
+  return /\b(gpu|gpus|graphics(?: cards?)?|nvidia|geforce|rtx|amd|radeon|semiconductor|chip(?:set)?s?|foundry|tsmc|wafer|silicon|blackwell|cuda)\b/i.test(t);
+}
+
+/** Named robot Lightning (race/Bolt/humanoid) — not a bare stock ticker. */
+export function isNamedRobotLightning(text) {
+  const t = String(text || "");
+  if (!/\blightning\b/i.test(t)) return false;
+  if (isRobotRaceRecord(t)) return true;
+  return /\b(?:robots?|humanoids?|androids?|droids?)\b/i.test(t);
 }
 
 /** SpaceX/Tesla price/cost explainers — not mintable, even with an Elon word. */
@@ -282,6 +305,8 @@ function extractTickers(text) {
     if (joined.length < 3 || joined.length > 18) return;
     const ticker = joined.toUpperCase();
     if (TICKER_STOP.has(ticker)) return;
+    if (ticker === "HALO" && isHardwareHalo(text)) return;
+    if (ticker === "LIGHTNING" && !isNamedRobotLightning(text)) return;
     if (why === "proper-noun" && words.every((w) => ANIMALS.test(w) || BREED_MOD.test(w))) {
       const namedContext = NAMEDISH.test(text) || /\b(mascot|meme|character|companion|persona)\b/i.test(text);
       if (!namedContext) return;
@@ -373,7 +398,7 @@ function detectOverlays(text) {
   ) {
     hits.push("justice");
   }
-  if (hasCreature(text) && !DULL.test(text) && !isCuteClip(text) && !isGenericEuthanasia(text) && (
+  if (!isHardwareHalo(text) && hasCreature(text) && !DULL.test(text) && !isCuteClip(text) && !isGenericEuthanasia(text) && (
     NAMEDISH.test(text) ||
     hasRealAnimalName(text) ||
     isBiotechAnimal(text) ||
@@ -430,11 +455,11 @@ function axisRare(text) {
   let n = 0;
   if (/\b(first ever|first time|first city|never before|never (been )?recorded|previously unknown|only (one|known))\b/i.test(text) && !/\b(price|prices|rate|index|cost)\b/i.test(text)) n += 18;
   if (/\b(highest ever|highest \w+ ever|world record|lowest ever)\b/i.test(text) && !/\b(price|prices|rate|index|cost|annual level)\b/i.test(text)) n += 14;
-  if (isRareCreatureSale(text)) n += 22;
+  if (!isHardwareHalo(text) && isRareCreatureSale(text)) n += 22;
   if (/\b(city on mars|on mars|martian city)\b/i.test(text) && NAMEDISH.test(text)) n += 12;
   if (/\b(unnamed|broke the pattern|went rogue|escaped|isolated|rogue)\b/i.test(text)) n += 12;
   if (/\b(never settling|no (clear )?destination|abandoned the colony)\b/i.test(text)) n += 8;
-  if (hasCreature(text) && NAMED_SPECIES.test(text)) n += 22;
+  if (!isHardwareHalo(text) && hasCreature(text) && NAMED_SPECIES.test(text)) n += 22;
   if (isBiotechAnimal(text)) n += 22;
   if (isRobotRaceRecord(text)) n += 22;
   if (isNamedMascotBacklash(text)) n += 12;
@@ -461,7 +486,7 @@ function axisCharacter(text, tickers) {
 }
 
 function axisVisual(text) {
-  if (hasCreature(text) || isRobotRaceRecord(text)) return 15;
+  if ((!isHardwareHalo(text) && hasCreature(text)) || isRobotRaceRecord(text)) return 15;
   if (/\b(mascot|character|companion|creature|persona)\b/i.test(text)) return 10;
   if (/\b(image templates|meme character)\b/i.test(text)) return 10;
   if (NAMEDISH.test(text) && /\b(city|colony)\b/i.test(text)) return 10;
@@ -804,5 +829,25 @@ export const MIAUL_CALIBRATION = [
     id: "grok-thin",
     text: `Musk says Grok is getting better. Thin Elon/Grok reddit noise.`,
     wantHit: false,
+  },
+  {
+    id: "dodo-grief",
+    text: `Rescued Kitten Helps Grieving Dog Heal After Losing His Best Friend | The Dodo`,
+    wantHit: false,
+    wantAuto: false,
+    wantCute: true,
+  },
+  {
+    id: "halo-gpu",
+    text: `NVIDIA's 2026 Halo GPU takes shape as the Blackwell semiconductor chip is spotted`,
+    wantHit: false,
+    wantAuto: false,
+    wantOverlayNot: "animal",
+  },
+  {
+    id: "lightning-ticker",
+    text: `LIGHTNING stock jumps 12% after earnings as traders pile into the ticker on NASDAQ`,
+    wantHit: false,
+    wantAuto: false,
   },
 ];
