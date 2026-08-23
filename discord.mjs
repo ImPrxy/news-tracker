@@ -11,6 +11,8 @@ import {
   findRecentDiscordFingerprint,
   recordDiscordFingerprints,
   markStoryDiscordReceipt,
+  markDiscordSkip,
+  isIsoDiscordReceipt,
 } from "./db.mjs";
 import { MIAUL_MIN, MIAUL_AUTO_MIN, scoreMiaul, isAutoMiaulHit, isDurableNamedKeep, DURABLE_NAMED_KEEP_SQL } from "./miaul.mjs";
 import { stripHtml } from "./parse.mjs";
@@ -293,14 +295,15 @@ export async function postManual({ title = "", body = "", url = "", test = false
 
 /** True only for a real send receipt. `skip` / `backfill` are not posts. */
 export function isDiscordPosted(value) {
-  const raw = String(value || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw)) return false;
-  return Number.isFinite(Date.parse(raw));
+  return isIsoDiscordReceipt(value);
 }
 
-function isNamedAnimalStory(story) {
-  const overlays = story?.overlays || [];
-  return overlays.some((o) => o === "animal" || o?.id === "animal");
+function scoreStoryMiaul(story) {
+  return scoreMiaul({
+    title: story?.title,
+    snippet: story?.snippet,
+    publishedAt: story?.published_at,
+  });
 }
 
 export async function postStory(db, story, { force = false, test = false } = {}) {
@@ -310,8 +313,9 @@ export async function postStory(db, story, { force = false, test = false } = {})
     return { ok: true, skipped: true, postedAt: story.discord_posted_at };
   }
   if (!test && !force) {
+    const scored = scoreStoryMiaul(story);
     const prior = findRecentDiscordFingerprint(db, story, {
-      forever: isNamedAnimalStory(story),
+      forever: isDurableNamedKeep(scored),
     });
     if (prior) {
       markStoryDiscordReceipt(db, story.id, prior.posted_at);
@@ -374,12 +378,17 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
   for (const row of rows) {
     const story = getStoryById(db, row.id);
     if (!story) continue;
-    const scored = scoreMiaul({
-      title: story.title,
-      snippet: story.snippet,
-      publishedAt: story.published_at,
-    });
+    if (isDiscordPosted(story.discord_posted_at)) continue;
+    const scored = scoreStoryMiaul(story);
     persistMiaulScore(db, story.id, scored);
+    const prior = findRecentDiscordFingerprint(db, story, {
+      forever: isDurableNamedKeep(scored),
+    });
+    if (prior) {
+      // Same narrative already sent (possibly under another story id).
+      markStoryDiscordReceipt(db, story.id, prior.posted_at);
+      continue;
+    }
     if (
       !isAutoMiaulHit(scored) ||
       scored.score < MIAUL_AUTO_MIN ||
@@ -387,17 +396,8 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
       scored.band === "dead" ||
       scored.band === "boring"
     ) {
-      // Marker only — not a send. Manual postStory still works.
-      db.prepare("UPDATE stories SET discord_posted_at = 'skip' WHERE id = ?").run(story.id);
-      continue;
-    }
-    if (isDiscordPosted(story.discord_posted_at)) continue;
-    const prior = findRecentDiscordFingerprint(db, story, {
-      forever: isDurableNamedKeep(scored),
-    });
-    if (prior) {
-      // Same narrative already sent (possibly under another story id).
-      markStoryDiscordReceipt(db, story.id, prior.posted_at);
+      // Marker only — not a send. Never wipe an ISO receipt.
+      markDiscordSkip(db, story.id);
       continue;
     }
     hits.push({ story, scored });
@@ -408,7 +408,7 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
   let posted = 0;
   for (const { story, scored } of hits.slice(0, AUTO_CAP)) {
     if (!isAutoMiaulHit(scored) || scored.score < MIAUL_AUTO_MIN) {
-      db.prepare("UPDATE stories SET discord_posted_at = 'skip' WHERE id = ?").run(story.id);
+      markDiscordSkip(db, story.id);
       continue;
     }
     try {

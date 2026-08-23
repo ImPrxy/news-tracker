@@ -20,7 +20,7 @@ export const MIAUL_MIN = 32;
 export const MIAUL_AUTO_MIN = 56;
 
 const ANIMAL_CORE =
-  "frog|toad|penguin|bear|whale|raccoon|seal|elephant|otter|fox|wolf|cat|kitty|dog|puppy|retriever|shiba|duck|goose|chicken|pigeon|crow|owl|bat|mouse|rat|hamster|capybara|sloth|koala|panda|tiger|lion|monkey|ape|gorilla|chimp|dolphin|shark|octopus|squid|crab|turtle|snake|lizard|gecko|axolotl|newt|goat|pig|horse|deer|moose|camel|llama|alpaca|kangaroo|platypus|beaver|badger|hedgehog|squirrel|chipmunk|bison|buffalo|cow|bull|sheep|lamb|rabbit|bunny|hare|mole|weasel|ferret|mink|walrus|manatee|narwhal|orca|humpback|parrot|peacock|flamingo|pelican|stork|heron|eagle|hawk|vulture|raven|magpie|sparrow|finch|canary|robin|turkey|swan|ibis|toucan|macaw|wombat|quokka|lemur|meerkat|hyena|jackal|coyote|dingo|puma|cougar|lynx|bobcat|cheetah|leopard|jaguar|panther|croc|alligator|iguana|chameleon|komodo|salamander|tadpole|mascot|cryptid|goblin|spiderman|slime|beetle|insect|dinosaur|fossil|tyrannosaurus|stegosaurus|triceratops|mammoth|unicorn";
+  "frog|toad|penguin|bear|whale|raccoon|seal|elephant|otter|fox|wolf|cat|kitty|dog|puppy|retriever|shiba|duck|goose|chicken|pigeon|crow|owl|bat|mouse|rat|hamster|capybara|sloth|koala|panda|tiger|lion|monkey|ape|gorilla|chimp|dolphin|shark|octopus|squid|crab|turtle|snake|lizard|gecko|axolotl|newt|goat|pig|horse|deer|moose|camel|llama|alpaca|kangaroo|platypus|beaver|badger|hedgehog|squirrel|chipmunk|bison|buffalo|cow|bull|sheep|lamb|rabbit|bunny|hare|mole|weasel|ferret|mink|walrus|manatee|narwhal|orca|humpback|halo|parrot|peacock|flamingo|pelican|stork|heron|eagle|hawk|vulture|raven|magpie|sparrow|finch|canary|robin|turkey|swan|ibis|toucan|macaw|wombat|quokka|lemur|meerkat|hyena|jackal|coyote|dingo|puma|cougar|lynx|bobcat|cheetah|leopard|jaguar|panther|croc|alligator|iguana|chameleon|komodo|salamander|tadpole|mascot|cryptid|goblin|spiderman|slime|beetle|insect|dinosaur|fossil|tyrannosaurus|stegosaurus|triceratops|mammoth|unicorn";
 
 const ANIMALS = new RegExp(
   `\\b(?:(?:${ANIMAL_CORE})(?:e?s)?|t\\.?\\s*rex(?:es)?|mice|geese|wolves|puppies|bunnies|kitties)\\b`,
@@ -28,7 +28,10 @@ const ANIMALS = new RegExp(
 );
 
 function hasCreature(text) {
-  return ANIMALS.test(text);
+  const raw = String(text || "");
+  // Halo is a fish token, but Strix/AMD/GPU/CPU "Halo" is hardware.
+  const probe = isHardwareHalo(raw) ? raw.replace(/\bhalos?\b/gi, " ") : raw;
+  return ANIMALS.test(probe);
 }
 
 const DULL =
@@ -74,6 +77,11 @@ const FOSSIL_CREATURE = /\b(t\.?\s*rex|tyrannosaurus|dinosaur|fossil|stegosaurus
 
 const EVERYDAY_CUTE =
   /\b(swim(?:s|ming)?|ocean|beach|waves?|harbor|fetch|zoomies|belly|tail wag|first wave)\b/i;
+
+const CUTE_GRIEF =
+  /\b(griev(?:e|es|ed|ing)|heal(?:s|ed|ing)? after los|los(?:ing|t) .{0,28}best friend|rescued (?:kitten|kitty|cat|puppy|dog|pet) helps|helps .{0,40}(?:heal|griev))\b/i;
+
+const DODO_BRAND = /\bthe dodo\b/i;
 
 const GENERIC_NAME_LEAD =
   /^(The|This|That|These|Those|Meet|Watch|See|Save|From|With|After|When|While|Where|What|Your|Our|His|Her|Its|Their|Some|Many|Most|Each|Every|Another|Other|Adorable|Cute|Baby|Little|Tiny|Wild|Giant|Great|Good|Best|Viral|New)$/i;
@@ -126,12 +134,42 @@ export function hasRealAnimalName(text) {
 /**
  * Cute everyday/viral animal clip without a rare/odd/gene-edit/discovery hook.
  * A pet name alone does not save it. Infer from soft cute language, views/video,
- * or everyday swim/beach/ocean cues — the title does not need viral/clip/TikTok.
+ * everyday swim/beach/ocean cues, Dodo-style grief/rescue clips, or The Dodo
+ * branding — the title does not need viral/clip/TikTok.
  */
 export function isCuteClip(text) {
   if (!hasCreature(text)) return false;
   if (hasRareAnimalHook(text)) return false;
+  if (isBiotechAnimal(text) || isRareCreatureSale(text)) return false;
+  if (DODO_BRAND.test(text) || CUTE_GRIEF.test(text)) return true;
   return CUTE_SOFT.test(text) || CUTE_MEDIA.test(text) || CUTE_VIRAL.test(text) || EVERYDAY_CUTE.test(text);
+}
+
+/** Halo as a GPU / APU / chip / NVIDIA / AMD product — not a fish. */
+export function isHardwareHalo(text) {
+  const t = String(text || "");
+  if (!/\bhalo\b/i.test(t)) return false;
+  return (
+    /\b(gpu|gpus|graphics(?: cards?)?|nvidia|geforce|rtx|amd|radeon|strix|ryzen|apu|cpus?|semiconductor|chip(?:set)?s?|foundry|tsmc|wafer|silicon|blackwell|cuda)\b/i.test(t)
+    || /\bcmp\d/i.test(t)
+  );
+}
+
+/** LLM / model Lightning (Nemotron, DeepSeek distill) — not the humanoid robot. */
+export function isModelLightning(text) {
+  const t = String(text || "");
+  if (!/\blightning\b/i.test(t)) return false;
+  if (isRobotRaceRecord(t) || /\b(?:robots?|humanoids?|androids?|droids?)\b/i.test(t)) return false;
+  return /\b(nemotron|deepseek|distill|llm|qwen|mistral|llama|v\d+|flash\s*\d+)\b/i.test(t);
+}
+
+/** Named robot Lightning (race/Bolt/humanoid) — not a ticker or model name. */
+export function isNamedRobotLightning(text) {
+  const t = String(text || "");
+  if (!/\blightning\b/i.test(t)) return false;
+  if (isModelLightning(t)) return false;
+  if (isRobotRaceRecord(t)) return true;
+  return /\b(?:robots?|humanoids?|androids?|droids?)\b/i.test(t);
 }
 
 /** SpaceX/Tesla price/cost explainers — not mintable, even with an Elon word. */
@@ -282,6 +320,8 @@ function extractTickers(text) {
     if (joined.length < 3 || joined.length > 18) return;
     const ticker = joined.toUpperCase();
     if (TICKER_STOP.has(ticker)) return;
+    if (isHardwareHalo(text) && /\bhalo\b/i.test(clean)) return;
+    if (/\blightning\b/i.test(clean) && !isNamedRobotLightning(text)) return;
     if (why === "proper-noun" && words.every((w) => ANIMALS.test(w) || BREED_MOD.test(w))) {
       const namedContext = NAMEDISH.test(text) || /\b(mascot|meme|character|companion|persona)\b/i.test(text);
       if (!namedContext) return;
@@ -373,7 +413,7 @@ function detectOverlays(text) {
   ) {
     hits.push("justice");
   }
-  if (hasCreature(text) && !DULL.test(text) && !isCuteClip(text) && !isGenericEuthanasia(text) && (
+  if (!isHardwareHalo(text) && hasCreature(text) && !DULL.test(text) && !isCuteClip(text) && !isGenericEuthanasia(text) && (
     NAMEDISH.test(text) ||
     hasRealAnimalName(text) ||
     isBiotechAnimal(text) ||
@@ -430,11 +470,11 @@ function axisRare(text) {
   let n = 0;
   if (/\b(first ever|first time|first city|never before|never (been )?recorded|previously unknown|only (one|known))\b/i.test(text) && !/\b(price|prices|rate|index|cost)\b/i.test(text)) n += 18;
   if (/\b(highest ever|highest \w+ ever|world record|lowest ever)\b/i.test(text) && !/\b(price|prices|rate|index|cost|annual level)\b/i.test(text)) n += 14;
-  if (isRareCreatureSale(text)) n += 22;
+  if (!isHardwareHalo(text) && isRareCreatureSale(text)) n += 22;
   if (/\b(city on mars|on mars|martian city)\b/i.test(text) && NAMEDISH.test(text)) n += 12;
   if (/\b(unnamed|broke the pattern|went rogue|escaped|isolated|rogue)\b/i.test(text)) n += 12;
   if (/\b(never settling|no (clear )?destination|abandoned the colony)\b/i.test(text)) n += 8;
-  if (hasCreature(text) && NAMED_SPECIES.test(text)) n += 22;
+  if (!isHardwareHalo(text) && hasCreature(text) && NAMED_SPECIES.test(text)) n += 22;
   if (isBiotechAnimal(text)) n += 22;
   if (isRobotRaceRecord(text)) n += 22;
   if (isNamedMascotBacklash(text)) n += 12;
@@ -461,7 +501,7 @@ function axisCharacter(text, tickers) {
 }
 
 function axisVisual(text) {
-  if (hasCreature(text) || isRobotRaceRecord(text)) return 15;
+  if ((!isHardwareHalo(text) && hasCreature(text)) || isRobotRaceRecord(text)) return 15;
   if (/\b(mascot|character|companion|creature|persona)\b/i.test(text)) return 10;
   if (/\b(image templates|meme character)\b/i.test(text)) return 10;
   if (NAMEDISH.test(text) && /\b(city|colony)\b/i.test(text)) return 10;
@@ -508,6 +548,10 @@ function penalties(text, overlays) {
     n -= 25;
     reasons.push("dull tech");
   }
+  if (isModelLightning(text)) {
+    n -= 20;
+    reasons.push("model lightning");
+  }
   if (isGenericEuthanasia(text)) {
     n -= 20;
     reasons.push("generic euthanasia");
@@ -525,7 +569,7 @@ function penalties(text, overlays) {
 
 function isPlayful(text, tickers, axes) {
   if (DULL.test(text) || isCuteClip(text)) return false;
-  if (isStockJunk(text) || isDullTechHarness(text) || isGenericEuthanasia(text) || isThinElonGrok(text)) {
+  if (isStockJunk(text) || isDullTechHarness(text) || isGenericEuthanasia(text) || isThinElonGrok(text) || isModelLightning(text)) {
     return false;
   }
   if (isRobotRaceRecord(text) || isNamedMascotBacklash(text)) return true;
@@ -804,5 +848,31 @@ export const MIAUL_CALIBRATION = [
     id: "grok-thin",
     text: `Musk says Grok is getting better. Thin Elon/Grok reddit noise.`,
     wantHit: false,
+  },
+  {
+    id: "dodo-grief",
+    text: `Rescued Kitten Helps Grieving Dog Heal After Losing His Best Friend | The Dodo`,
+    wantHit: false,
+    wantAuto: false,
+    wantCute: true,
+  },
+  {
+    id: "halo-gpu",
+    text: `CMP170Hx vs Strix Halo`,
+    wantHit: false,
+    wantAuto: false,
+    wantOverlayNot: "animal",
+  },
+  {
+    id: "lightning-ticker",
+    text: `LIGHTNING stock jumps 12% after earnings as traders pile into the ticker on NASDAQ`,
+    wantHit: false,
+    wantAuto: false,
+  },
+  {
+    id: "lightning-nemotron",
+    text: `Would it be possible to distill DeepSeek V4 Flash 0731 onto Nemotron 3.5 Lightning?`,
+    wantHit: false,
+    wantAuto: false,
   },
 ];

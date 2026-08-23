@@ -66,6 +66,53 @@ export function discordFingerprintKeys(story) {
   return keys;
 }
 
+/** Live narratives that already shipped to Discord; never auto-send again. */
+export const DISCORD_FOREVER_BLOCK_URLS = [
+  "https://www.sciencedaily.com/releases/2026/08/260802223430.htm",
+  "https://www.nbcnews.com/news/us-news/t-rex-named-gus-sells-501-million-become-expensive-fossil-ever-sold-rcna587446",
+];
+
+export const DISCORD_FOREVER_BLOCK_TITLES = [
+  "These bizarre new beetles look so stretchy scientists named them Luffy",
+  "T. rex named Gus sells for $50.1M to become the most expensive dinosaur",
+  "T. rex named Gus sells for $50.1 million to become the most expensive dinosaur fossil ever sold",
+];
+
+const FOREVER_BLOCK_POSTED_AT = "2026-08-01T00:00:00.000Z";
+
+function foreverBlockStories() {
+  return [
+    ...DISCORD_FOREVER_BLOCK_URLS.map((url) => ({ url, title: "" })),
+    ...DISCORD_FOREVER_BLOCK_TITLES.map((title) => ({ url: "", title })),
+  ];
+}
+
+/** Seed hit ignores the 7-day window — these URLs/titles stay blocked. */
+export function foreverBlockFingerprintHit(story) {
+  const keys = new Set(discordFingerprintKeys(story).map((k) => k.fingerprint));
+  if (!keys.size) return null;
+  for (const seed of foreverBlockStories()) {
+    for (const key of discordFingerprintKeys(seed)) {
+      if (keys.has(key.fingerprint)) {
+        return {
+          fingerprint: key.fingerprint,
+          kind: key.kind,
+          story_id: null,
+          posted_at: FOREVER_BLOCK_POSTED_AT,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/** True only for a real send receipt. `skip` / `backfill` are not posts. */
+export function isIsoDiscordReceipt(value) {
+  const raw = String(value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw)) return false;
+  return Number.isFinite(Date.parse(raw));
+}
+
 export function openDb(path = DB_PATH) {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -141,6 +188,9 @@ function migrateDiscordFingerprints(db) {
   for (const row of posted) {
     recordDiscordFingerprints(db, row, row.discord_posted_at);
   }
+  for (const seed of foreverBlockStories()) {
+    recordDiscordFingerprints(db, seed, FOREVER_BLOCK_POSTED_AT);
+  }
 }
 
 export function recordDiscordFingerprints(db, story, postedAt) {
@@ -158,10 +208,23 @@ export function recordDiscordFingerprints(db, story, postedAt) {
 }
 
 export function markStoryDiscordReceipt(db, storyId, postedAt) {
-  db.prepare("UPDATE stories SET discord_posted_at = ? WHERE id = ?").run(postedAt, storyId);
+  if (!isIsoDiscordReceipt(postedAt)) return 0;
+  return db.prepare("UPDATE stories SET discord_posted_at = ? WHERE id = ?").run(postedAt, storyId).changes;
+}
+
+/** Marker only — never overwrite a real ISO receipt. */
+export function markDiscordSkip(db, storyId) {
+  return db.prepare(`
+    UPDATE stories
+       SET discord_posted_at = 'skip'
+     WHERE id = ?
+       AND (discord_posted_at IS NULL OR discord_posted_at IN ('skip', 'backfill'))
+  `).run(storyId).changes;
 }
 
 export function findRecentDiscordFingerprint(db, story, { forever = false } = {}) {
+  const seeded = foreverBlockFingerprintHit(story);
+  if (seeded) return seeded;
   const cutoff = new Date(Date.now() - DISCORD_FP_WINDOW_MS).toISOString();
   if (story?.id) {
     const byId = forever
