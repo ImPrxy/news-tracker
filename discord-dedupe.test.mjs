@@ -449,15 +449,27 @@ test("Miaul calibration: Dodo cute-miss, Halo GPU not animal, LIGHTNING ticker m
     }
   }
 
-  const halo = "NVIDIA's new Halo GPU is a whale of a semiconductor chip spotted in leaks";
+  const halo = "CMP170Hx vs Strix Halo";
   assert.equal(isHardwareHalo(halo), true);
   const haloScored = scoreMiaul({ title: halo, snippet: halo, publishedAt: new Date().toISOString() });
-  assert.ok(!(haloScored.overlays || []).some((o) => o.id === "animal"), "Halo GPU whale idiom must not be animal");
+  assert.ok(!(haloScored.overlays || []).some((o) => o.id === "animal"), "Strix Halo must not be animal");
+  assert.equal(isAutoMiaulHit(haloScored), false);
+
+  const whaleHalo = "NVIDIA's new Halo GPU is a whale of a semiconductor chip spotted in leaks";
+  assert.equal(isHardwareHalo(whaleHalo), true);
+  const whaleScored = scoreMiaul({ title: whaleHalo, snippet: whaleHalo, publishedAt: new Date().toISOString() });
+  assert.ok(!(whaleScored.overlays || []).some((o) => o.id === "animal"), "Halo GPU whale idiom must not be animal");
 
   const lightningStock = "LIGHTNING stock jumps 12% after earnings as traders pile into the ticker on NASDAQ";
   const stockScored = scoreMiaul({ title: lightningStock, publishedAt: new Date().toISOString() });
   assert.equal(isAutoMiaulHit(stockScored), false);
   assert.ok(!(stockScored.tickers || []).some((t) => t.ticker === "LIGHTNING"), "bare LIGHTNING must not mint a ticker");
+
+  const nemotron = "Would it be possible to distill DeepSeek V4 Flash 0731 onto Nemotron 3.5 Lightning?";
+  const nemoScored = scoreMiaul({ title: nemotron, snippet: nemotron, publishedAt: new Date().toISOString() });
+  assert.equal(isMiaulHit(nemoScored), false);
+  assert.equal(isAutoMiaulHit(nemoScored), false);
+  assert.ok(!(nemoScored.tickers || []).some((t) => t.ticker === "LIGHTNING"), "Nemotron Lightning must not mint a ticker");
 
   const robot = MIAUL_CALIBRATION.find((c) => c.id === "lightning-robot");
   const robotScored = scoreMiaul({ title: robot.text, publishedAt: new Date().toISOString() });

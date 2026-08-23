@@ -20,7 +20,7 @@ export const MIAUL_MIN = 32;
 export const MIAUL_AUTO_MIN = 56;
 
 const ANIMAL_CORE =
-  "frog|toad|penguin|bear|whale|raccoon|seal|elephant|otter|fox|wolf|cat|kitty|dog|puppy|retriever|shiba|duck|goose|chicken|pigeon|crow|owl|bat|mouse|rat|hamster|capybara|sloth|koala|panda|tiger|lion|monkey|ape|gorilla|chimp|dolphin|shark|octopus|squid|crab|turtle|snake|lizard|gecko|axolotl|newt|goat|pig|horse|deer|moose|camel|llama|alpaca|kangaroo|platypus|beaver|badger|hedgehog|squirrel|chipmunk|bison|buffalo|cow|bull|sheep|lamb|rabbit|bunny|hare|mole|weasel|ferret|mink|walrus|manatee|narwhal|orca|humpback|parrot|peacock|flamingo|pelican|stork|heron|eagle|hawk|vulture|raven|magpie|sparrow|finch|canary|robin|turkey|swan|ibis|toucan|macaw|wombat|quokka|lemur|meerkat|hyena|jackal|coyote|dingo|puma|cougar|lynx|bobcat|cheetah|leopard|jaguar|panther|croc|alligator|iguana|chameleon|komodo|salamander|tadpole|mascot|cryptid|goblin|spiderman|slime|beetle|insect|dinosaur|fossil|tyrannosaurus|stegosaurus|triceratops|mammoth|unicorn";
+  "frog|toad|penguin|bear|whale|raccoon|seal|elephant|otter|fox|wolf|cat|kitty|dog|puppy|retriever|shiba|duck|goose|chicken|pigeon|crow|owl|bat|mouse|rat|hamster|capybara|sloth|koala|panda|tiger|lion|monkey|ape|gorilla|chimp|dolphin|shark|octopus|squid|crab|turtle|snake|lizard|gecko|axolotl|newt|goat|pig|horse|deer|moose|camel|llama|alpaca|kangaroo|platypus|beaver|badger|hedgehog|squirrel|chipmunk|bison|buffalo|cow|bull|sheep|lamb|rabbit|bunny|hare|mole|weasel|ferret|mink|walrus|manatee|narwhal|orca|humpback|halo|parrot|peacock|flamingo|pelican|stork|heron|eagle|hawk|vulture|raven|magpie|sparrow|finch|canary|robin|turkey|swan|ibis|toucan|macaw|wombat|quokka|lemur|meerkat|hyena|jackal|coyote|dingo|puma|cougar|lynx|bobcat|cheetah|leopard|jaguar|panther|croc|alligator|iguana|chameleon|komodo|salamander|tadpole|mascot|cryptid|goblin|spiderman|slime|beetle|insect|dinosaur|fossil|tyrannosaurus|stegosaurus|triceratops|mammoth|unicorn";
 
 const ANIMALS = new RegExp(
   `\\b(?:(?:${ANIMAL_CORE})(?:e?s)?|t\\.?\\s*rex(?:es)?|mice|geese|wolves|puppies|bunnies|kitties)\\b`,
@@ -28,7 +28,10 @@ const ANIMALS = new RegExp(
 );
 
 function hasCreature(text) {
-  return ANIMALS.test(text);
+  const raw = String(text || "");
+  // Halo is a fish token, but Strix/AMD/GPU/CPU "Halo" is hardware.
+  const probe = isHardwareHalo(raw) ? raw.replace(/\bhalos?\b/gi, " ") : raw;
+  return ANIMALS.test(probe);
 }
 
 const DULL =
@@ -142,17 +145,29 @@ export function isCuteClip(text) {
   return CUTE_SOFT.test(text) || CUTE_MEDIA.test(text) || CUTE_VIRAL.test(text) || EVERYDAY_CUTE.test(text);
 }
 
-/** Halo as a GPU / chip / NVIDIA product — not an animal name. */
+/** Halo as a GPU / APU / chip / NVIDIA / AMD product — not a fish. */
 export function isHardwareHalo(text) {
   const t = String(text || "");
   if (!/\bhalo\b/i.test(t)) return false;
-  return /\b(gpu|gpus|graphics(?: cards?)?|nvidia|geforce|rtx|amd|radeon|semiconductor|chip(?:set)?s?|foundry|tsmc|wafer|silicon|blackwell|cuda)\b/i.test(t);
+  return (
+    /\b(gpu|gpus|graphics(?: cards?)?|nvidia|geforce|rtx|amd|radeon|strix|ryzen|apu|cpus?|semiconductor|chip(?:set)?s?|foundry|tsmc|wafer|silicon|blackwell|cuda)\b/i.test(t)
+    || /\bcmp\d/i.test(t)
+  );
 }
 
-/** Named robot Lightning (race/Bolt/humanoid) — not a bare stock ticker. */
+/** LLM / model Lightning (Nemotron, DeepSeek distill) — not the humanoid robot. */
+export function isModelLightning(text) {
+  const t = String(text || "");
+  if (!/\blightning\b/i.test(t)) return false;
+  if (isRobotRaceRecord(t) || /\b(?:robots?|humanoids?|androids?|droids?)\b/i.test(t)) return false;
+  return /\b(nemotron|deepseek|distill|llm|qwen|mistral|llama|v\d+|flash\s*\d+)\b/i.test(t);
+}
+
+/** Named robot Lightning (race/Bolt/humanoid) — not a ticker or model name. */
 export function isNamedRobotLightning(text) {
   const t = String(text || "");
   if (!/\blightning\b/i.test(t)) return false;
+  if (isModelLightning(t)) return false;
   if (isRobotRaceRecord(t)) return true;
   return /\b(?:robots?|humanoids?|androids?|droids?)\b/i.test(t);
 }
@@ -305,8 +320,8 @@ function extractTickers(text) {
     if (joined.length < 3 || joined.length > 18) return;
     const ticker = joined.toUpperCase();
     if (TICKER_STOP.has(ticker)) return;
-    if (ticker === "HALO" && isHardwareHalo(text)) return;
-    if (ticker === "LIGHTNING" && !isNamedRobotLightning(text)) return;
+    if (isHardwareHalo(text) && /\bhalo\b/i.test(clean)) return;
+    if (/\blightning\b/i.test(clean) && !isNamedRobotLightning(text)) return;
     if (why === "proper-noun" && words.every((w) => ANIMALS.test(w) || BREED_MOD.test(w))) {
       const namedContext = NAMEDISH.test(text) || /\b(mascot|meme|character|companion|persona)\b/i.test(text);
       if (!namedContext) return;
@@ -533,6 +548,10 @@ function penalties(text, overlays) {
     n -= 25;
     reasons.push("dull tech");
   }
+  if (isModelLightning(text)) {
+    n -= 20;
+    reasons.push("model lightning");
+  }
   if (isGenericEuthanasia(text)) {
     n -= 20;
     reasons.push("generic euthanasia");
@@ -550,7 +569,7 @@ function penalties(text, overlays) {
 
 function isPlayful(text, tickers, axes) {
   if (DULL.test(text) || isCuteClip(text)) return false;
-  if (isStockJunk(text) || isDullTechHarness(text) || isGenericEuthanasia(text) || isThinElonGrok(text)) {
+  if (isStockJunk(text) || isDullTechHarness(text) || isGenericEuthanasia(text) || isThinElonGrok(text) || isModelLightning(text)) {
     return false;
   }
   if (isRobotRaceRecord(text) || isNamedMascotBacklash(text)) return true;
@@ -839,7 +858,7 @@ export const MIAUL_CALIBRATION = [
   },
   {
     id: "halo-gpu",
-    text: `NVIDIA's 2026 Halo GPU takes shape as the Blackwell semiconductor chip is spotted`,
+    text: `CMP170Hx vs Strix Halo`,
     wantHit: false,
     wantAuto: false,
     wantOverlayNot: "animal",
@@ -847,6 +866,12 @@ export const MIAUL_CALIBRATION = [
   {
     id: "lightning-ticker",
     text: `LIGHTNING stock jumps 12% after earnings as traders pile into the ticker on NASDAQ`,
+    wantHit: false,
+    wantAuto: false,
+  },
+  {
+    id: "lightning-nemotron",
+    text: `Would it be possible to distill DeepSeek V4 Flash 0731 onto Nemotron 3.5 Lightning?`,
     wantHit: false,
     wantAuto: false,
   },
