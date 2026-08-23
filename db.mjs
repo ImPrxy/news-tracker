@@ -532,15 +532,26 @@ export function upsertXItem(db, input = {}) {
     if (err.message === "invalid url") throw err;
     throw new Error("invalid url");
   }
-  const author = String(input.authorHandle ?? input.author_handle ?? "").trim().replace(/^@+/, "");
-  const text = String(input.text ?? input.summary ?? "").trim();
-  const likes = asIntOrNull(input.likes);
-  const reposts = asIntOrNull(input.reposts);
-  const fitReason = String(input.fitReason ?? input.fit_reason ?? "").trim();
-  const tags = parseXTags(input.criteriaTags ?? input.criteria_tags);
-  const trendId = String(input.trendId ?? input.trend_id ?? "").trim() || null;
+  const prev = db.prepare(`SELECT ${X_SELECT} FROM x_items WHERE url = ?`).get(url);
+  const has = (...keys) => keys.some((k) => Object.prototype.hasOwnProperty.call(input, k));
+  const author = String(
+    has("authorHandle", "author_handle") ? (input.authorHandle ?? input.author_handle) : (prev?.author_handle ?? "")
+  ).trim().replace(/^@+/, "");
+  const text = String(
+    has("text", "summary") ? (input.text ?? input.summary) : (prev?.text ?? "")
+  ).trim();
+  const likes = has("likes") ? asIntOrNull(input.likes) : (prev?.likes ?? null);
+  const reposts = has("reposts") ? asIntOrNull(input.reposts) : (prev?.reposts ?? null);
+  const fitReason = String(
+    has("fitReason", "fit_reason") ? (input.fitReason ?? input.fit_reason) : (prev?.fit_reason ?? "")
+  ).trim();
+  const tags = has("criteriaTags", "criteria_tags")
+    ? parseXTags(input.criteriaTags ?? input.criteria_tags)
+    : parseXTags(prev?.criteria_tags);
+  const trendId = has("trendId", "trend_id")
+    ? (String(input.trendId ?? input.trend_id ?? "").trim() || null)
+    : (prev?.trend_id || null);
   const now = new Date().toISOString();
-  const existed = db.prepare("SELECT id FROM x_items WHERE url = ?").get(url);
   db.prepare(`
     INSERT INTO x_items
       (url, author_handle, text, likes, reposts, fit_reason, criteria_tags, trend_id, fetched_at)
@@ -557,7 +568,7 @@ export function upsertXItem(db, input = {}) {
   `).run(url, author, text, likes, reposts, fitReason, JSON.stringify(tags), trendId, now);
   setMeta(db, "last_x_at", now);
   const row = db.prepare(`SELECT ${X_SELECT} FROM x_items WHERE url = ?`).get(url);
-  return { item: shapeXItem(row), created: !existed };
+  return { item: shapeXItem(row), created: !prev };
 }
 
 export function queryXItems(db, { q = "", limit = 80, offset = 0 } = {}) {
