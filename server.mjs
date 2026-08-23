@@ -11,7 +11,7 @@ import { extname, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FEEDS, CATEGORIES, CHANNELS, KINDS } from "./sources.mjs";
 import { WATCHES } from "./watches.mjs";
-import { DATA_DIR, listSources, openDb, queryStories, queryXItems, upsertXItem, setXFeedback, queryXFeedbackSummary, trackerStatus, getStoryById } from "./db.mjs";
+import { DATA_DIR, listSources, openDb, queryStories, queryXItems, upsertXItem, setXFeedback, queryXFeedbackSummary, trackerStatus, getStoryById, X_MAX_AGE_HOURS } from "./db.mjs";
 import { MIAUL_TEMPLATES } from "./miaul.mjs";
 import { runIngest } from "./ingest.mjs";
 import { discordStatus, postManual, postStory, sendTest } from "./discord.mjs";
@@ -202,7 +202,9 @@ const server = createServer(async (req, res) => {
   }
 
   // Pulse curated X finds. POST body: { url, authorHandle|author_handle, text|summary,
-  // likes, reposts, fitReason|fit_reason, criteriaTags|criteria_tags, trendId|trend_id }
+  // likes, reposts, fitReason|fit_reason, criteriaTags|criteria_tags, trendId|trend_id,
+  // createdAt|created_at|postedAt|tweet_created_at }. Items older than X_MAX_AGE_HOURS
+  // are rejected when a created time is supplied; omitted createdAt still upserts.
   if (url.pathname === "/api/x" && req.method === "GET") {
     sendJson(res, 200, {
       ...queryXItems(db, {
@@ -222,6 +224,16 @@ const server = createServer(async (req, res) => {
       broadcast();
       sendJson(res, result.created ? 201 : 200, result);
     } catch (err) {
+      if (err?.code === "too_old" || err?.message === "too_old") {
+        sendJson(res, 400, {
+          ok: false,
+          error: "too_old",
+          maxAgeHours: err.maxAgeHours ?? X_MAX_AGE_HOURS,
+          createdAt: err.createdAt || null,
+          ageHours: err.ageHours,
+        });
+        return;
+      }
       const msg = err.message || "x upsert failed";
       const status = /required|invalid|bad json|body too large/i.test(msg) ? 400 : 500;
       sendJson(res, status, { error: msg });

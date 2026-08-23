@@ -53,6 +53,13 @@ function rel(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
+function relAgo(iso) {
+  const r = rel(iso);
+  if (!r || r === "just now") return r;
+  if (/^\d+[mhd]$/.test(r)) return `${r} ago`;
+  return r;
+}
+
 function params(offset = 0) {
   const u = new URLSearchParams();
   u.set("channel", state.channel);
@@ -626,7 +633,9 @@ function xNode(item) {
   meta.append(author);
   const time = document.createElement("span");
   time.className = "time";
-  time.textContent = rel(item.fetched_at);
+  const when = item.created_at || item.fetched_at;
+  time.textContent = relAgo(when);
+  if (when) time.title = new Date(when).toLocaleString();
   meta.append(time);
   const bits = [];
   if (item.likes != null) bits.push(`${fmtCount(item.likes)} likes`);
