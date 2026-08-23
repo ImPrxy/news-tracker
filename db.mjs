@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { MIAUL_MIN, scoreMiaul } from "./miaul.mjs";
+import { MIAUL_MIN, scoreMiaul, DURABLE_NAMED_KEEP_SQL } from "./miaul.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = join(ROOT, "data");
@@ -258,9 +258,12 @@ export function pruneStaleSources(db, feedIds) {
 
 export function pruneOld(db, days = 14) {
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  // Keep unposted named-animal auto hits so Luffy/Gus-style stories
+  // survive an old published_at until Discord actually sends them.
   return db.prepare(
     `DELETE FROM stories
-     WHERE COALESCE(published_at, fetched_at) < ?`
+     WHERE COALESCE(published_at, fetched_at) < ?
+       AND NOT (${DURABLE_NAMED_KEEP_SQL})`
   ).run(cutoff).changes;
 }
 

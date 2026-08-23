@@ -190,9 +190,11 @@ export async function runIngest(db, { feeds = FEEDS, log = console.log } = {}) {
   fail += watch.fail;
   inserted += watch.inserted;
 
-  const pruned = pruneOld(db, 14);
   pruneStaleSources(db, [...feeds, ...WATCHES].map((feed) => feed.id));
   maybeRescoreMiaul(db, { log });
+  // After rescore so named-animal auto hits are protected even if they
+  // were boring in the DB at insert time (Luffy/Gus publish dates are old).
+  const pruned = pruneOld(db, 14);
   const discord = await postNewMiaulHits(db, { log, since });
   const finishedAt = new Date().toISOString();
   setMeta(db, "last_refresh_at", finishedAt);

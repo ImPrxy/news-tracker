@@ -46,7 +46,7 @@ function looksLikeName(raw) {
 }
 
 const NAMEDISH =
-  /\b(named|nicknamed|name is|called|literally called|it'?s called|using \w+ as)\b/i;
+  /\b(named|nicknamed|name is|called|literally called|it'?s called|using \w+ as|dubbed)\b/i;
 
 const GENE_EDIT =
   /\b(crispr|cas9|gene[- ]edit(?:ed|ing)?|transgenic|genetically[- ](?:modified|engineered|edited)|genetic(?:ally)? engineered?|designer (?:pet|animal)|chimera|chimeric)\b/i;
@@ -61,7 +61,7 @@ const CUTE_SOFT =
   /\b(cute|adorable|precious|fluffy|snuggl\w*|cuddly|wholesome|heartwarming|melts hearts|sweetest|so cute|\baw+\b|puppy eyes)\b/i;
 
 const ODD_ANIMAL_HOOK =
-  /\b(first ever|first time|never before|unnamed|broke the pattern|went rogue|escaped|isolated|rogue|mascot|euthanasia|petition|discovered|world record|highest ever|new genus|new species|newly (?:discovered|named)|gen(?:us)?\.?\s*nov)\b/i;
+  /\b(first ever|first time|never before|unnamed|broke the pattern|went rogue|escaped|isolated|rogue|mascot|petition|discovered|world record|highest ever|new genus|new species|newly (?:discovered|named)|gen(?:us)?\.?\s*nov)\b/i;
 
 const NAMED_SPECIES =
   /\b(new (?:genus|species|beetles?|insects?)|species named|genus named|named (?:them|it|after)|named a new)\b/i;
@@ -145,6 +145,86 @@ export function isPriceExplainer(text) {
   );
 }
 
+/** "Dez the snapping turtle" / "named Luffy" — not "the shelter is called X". */
+export function hasMintableAnimalName(text) {
+  const t = String(text || "");
+  for (const m of t.matchAll(nameTheAnimalRe())) {
+    if (!GENERIC_NAME_LEAD.test(m[1])) return true;
+  }
+  if (!hasCreature(t)) return false;
+  for (const m of t.matchAll(
+    /\b(?:name is|named|nicknamed|dubbed)(?:\s+(?:it|him|her|them))?\s+[“"']?([A-Z][a-z]{2,14})/g
+  )) {
+    if (!/^(Agency|Sponsor|County|Services|Shelter|The|Their|His|Her|Him|Them|Its|Our|A)$/.test(m[1])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Named robot + 100m/race + beats/Bolt/record (Lightning, AP/Fortune cluster). */
+export function isRobotRaceRecord(text) {
+  const t = String(text || "");
+  if (!/\b(robots?|humanoids?|androids?|droids?)\b/i.test(t)) return false;
+  if (!/\b(100m|100-?metr[e]?s?|sprint|dash|race)\b/i.test(t)) return false;
+  return /\b(beats?|beat|broke|breaks?|breaking|shatters?|surpass\w*|record|bolt|usain)\b/i.test(t);
+}
+
+/** Named team/corp mascot backlash (Tempo / Dez / Dot). Soft FN. */
+export function isNamedMascotBacklash(text) {
+  const t = String(text || "");
+  if (!/\bmascots?\b/i.test(t)) return false;
+  if (/\b(backlash|outrage|cry foul|controversy|unsettling|uninspired|\bnot it\b|foul over)\b/i.test(t)) {
+    return true;
+  }
+  return hasMintableAnimalName(t) || hasRealAnimalName(t);
+}
+
+/** WSB / $TICKER / earnings-stock junk without a mintable character. */
+export function isStockJunk(text) {
+  const t = String(text || "");
+  if (hasMintableAnimalName(t) || /\b(mascot|character|meme|companion|creature)\b/i.test(t)) return false;
+  return (
+    /\b(wallstreetbets|\bwsb\b|yolo|tendies|nasdaq|nyse)\b/i.test(t) ||
+    (/\$[A-Z]{2,5}\b/.test(t) && /\b(stock|shares?|earnings|calls?|puts?|squeeze)\b/i.test(t))
+  );
+}
+
+/** SuperGrok / OpenCode harness product noise — not a mintable ticker. */
+export function isDullTechHarness(text) {
+  const t = String(text || "");
+  if (/\b(mascot|character|meme|companion|creature)\b/i.test(t) && (NAMEDISH.test(t) || hasCreature(t))) {
+    return false;
+  }
+  if (/\b(harness|oauth|api keys?|sdk)\b/i.test(t) && /\b(opencode|supergrok|grok build)\b/i.test(t)) {
+    return true;
+  }
+  if (/\bsupergrok\b/i.test(t) && !/\b(mascot|character|meme|named|mode|companion)\b/i.test(t)) {
+    return true;
+  }
+  return false;
+}
+
+/** Thin Elon/Grok reddit with no named/mascot/meme hook. */
+export function isThinElonGrok(text) {
+  const t = String(text || "");
+  if (!/\b(elon|musk|grok|xai)\b/i.test(t)) return false;
+  if (NAMEDISH.test(t) || /\b(mascot|character|meme|companion|persona|mode|city|colony)\b/i.test(t)) {
+    return false;
+  }
+  if (isRobotRaceRecord(t) || hasMintableAnimalName(t) || isBiotechAnimal(t)) return false;
+  return true;
+}
+
+/** Shelter/county euthanasia with no mintable named pet. */
+export function isGenericEuthanasia(text) {
+  const t = String(text || "");
+  if (!/\beuthanasia\b/i.test(t)) return false;
+  if (hasMintableAnimalName(t)) return false;
+  if (/\bjustice for\s+[A-Z][a-z]{2,14}\b/.test(t)) return false;
+  return true;
+}
+
 /** Hash of this file — ingest full-rescores when it changes after a deploy. */
 export function miaulScoreVersion() {
   const src = readFileSync(fileURLToPath(import.meta.url));
@@ -161,6 +241,7 @@ const TICKER_STOP = new Set([
   "GITHUB", "TESLA", "SPACEX", "APPLE", "AMAZON", "COPILOT", "HUGGINGFACE",
   "TIGER", "HAWK", "PUG", "AIRPODS", "DISNEY",
   "TIKTOK", "YOUTUBE", "INSTAGRAM", "FACEBOOK", "TWITTER",
+  "SUPERGROK", "OPENCODE", "GROK", "GROKBUILD", "HARNESS", "WSB", "YOLO", "ZYME",
 ]);
 
 export const OVERLAYS = [
@@ -205,11 +286,25 @@ function extractTickers(text) {
       const namedContext = NAMEDISH.test(text) || /\b(mascot|meme|character|companion|persona)\b/i.test(text);
       if (!namedContext) return;
     }
+    if (isStockJunk(text) && (why === "blend" || why === "dollar-ticker" || why === "acronym")) return;
     if (!tickers.has(ticker)) tickers.set(ticker, { ticker, label: clean, why });
   };
 
   for (const m of text.matchAll(nameTheAnimalRe())) {
     if (!GENERIC_NAME_LEAD.test(m[1])) add(m[1], "name-the-animal");
+  }
+  for (const m of text.matchAll(/\b(?:[Rr]obot|[Hh]umanoid|[Dd]roid|[Aa]ndroid)\s+[“"']([A-Z][a-z]{2,14})[”"']/g)) {
+    add(m[1], "named-robot");
+  }
+  for (const m of text.matchAll(/\b(?:[Rr]obot|[Hh]umanoid|[Dd]roid|[Aa]ndroid)\s+([A-Z][a-z]{2,14})\b/g)) {
+    if (!/^(Chinese|Japanese|Korean|Humanoid|Honor|Usain|Bolt|The|This|That|Their|Beats|Beating|Developed)$/.test(m[1])) {
+      add(m[1], "named-robot");
+    }
+  }
+  for (const m of text.matchAll(/\b([A-Z][a-z]{2,14})\s+(?:the\s+)?(?:robot|humanoid|droid)\b/g)) {
+    if (!/^(Chinese|Japanese|Korean|Humanoid|Honor|Usain|Bolt|The|This|That|Their)$/.test(m[1])) {
+      add(m[1], "named-robot");
+    }
   }
 
   for (const m of text.matchAll(/[“"]([A-Za-z0-9][A-Za-z0-9 .'-]{1,28})[”"]/g)) {
@@ -249,7 +344,10 @@ function detectOverlays(text) {
   const hits = [];
   if (isPriceExplainer(text)) {
     /* price/cost explainers are not an Elon overlay */
-  } else if (/\b(elon|musk|spacex|tesla|neuralink|xai|starlink|starship|boring company|doge\.gov)\b/i.test(t)) {
+  } else if (
+    /\b(elon|musk|spacex|tesla|neuralink|xai|starlink|starship|boring company|doge\.gov)\b/i.test(t) &&
+    !isThinElonGrok(text)
+  ) {
     hits.push("elon");
   } else if (/\bmars\b/i.test(t) && /\b(city|colony|base|roadmap|called|named)\b/i.test(t)) {
     hits.push("elon");
@@ -268,16 +366,19 @@ function detectOverlays(text) {
     hits.push("gov");
   }
   if (
-    /\b(justice for|petition|euthanasia|change\.org|red-?listed|humane society|\bspca\b|facing euthanasia)\b/i.test(t)
+    !isGenericEuthanasia(text) &&
+    (/\bjustice for\s+[A-Z][a-z]{2,14}\b/.test(text) ||
+      (hasMintableAnimalName(text) &&
+        /\b(justice for|petition|euthanasia|change\.org|red-?listed|humane society|\bspca\b|facing euthanasia)\b/i.test(t)))
   ) {
     hits.push("justice");
   }
-  if (hasCreature(text) && !DULL.test(text) && !isCuteClip(text) && (
+  if (hasCreature(text) && !DULL.test(text) && !isCuteClip(text) && !isGenericEuthanasia(text) && (
     NAMEDISH.test(text) ||
     hasRealAnimalName(text) ||
     isBiotechAnimal(text) ||
     hasRareAnimalHook(text) ||
-    /\b(mascot|escaped|rogue|journey|euthanasia|petition|companion|character|unnamed|spotted|walked|abandoned|record|discovered|auction|fossil|genus|species)\b/i.test(t)
+    /\b(mascot|escaped|rogue|journey|petition|companion|character|unnamed|spotted|walked|abandoned|record|discovered|auction|fossil|genus|species)\b/i.test(t)
   )) {
     hits.push("animal");
   }
@@ -289,12 +390,14 @@ function detectOverlays(text) {
     hits.push("ai");
   }
   if (
-    /\b(google|microsoft|meta|apple|amazon|openai)\b/i.test(t) &&
-    /\b(mascot|meme character|image templates|named (a |their |it)|own (ai |meme )|turned .{0,40} into|people started creating memes|ai companion)\b/i.test(t)
+    isNamedMascotBacklash(text) ||
+    (/\b(google|microsoft|meta|apple|amazon|openai)\b/i.test(t) &&
+      /\b(mascot|meme character|image templates|named (a |their |it)|own (ai |meme )|turned .{0,40} into|people started creating memes|ai companion)\b/i.test(t))
   ) {
     hits.push("corp");
   }
   if (
+    isRobotRaceRecord(text) ||
     (/\b(scientists?|researchers?|arxiv|nasa|esa)\b/i.test(t) &&
       /\b(named|called|discovered|first|rogue|record|mascot|character|genus|species)\b/i.test(t)) ||
     isBiotechAnimal(text) ||
@@ -333,6 +436,8 @@ function axisRare(text) {
   if (/\b(never settling|no (clear )?destination|abandoned the colony)\b/i.test(text)) n += 8;
   if (hasCreature(text) && NAMED_SPECIES.test(text)) n += 22;
   if (isBiotechAnimal(text)) n += 22;
+  if (isRobotRaceRecord(text)) n += 22;
+  if (isNamedMascotBacklash(text)) n += 12;
   return Math.min(28, n);
 }
 
@@ -347,6 +452,7 @@ function axisHeat(text) {
 
 function axisCharacter(text, tickers) {
   if (tickers.length) return Math.min(20, 12 + Math.min(8, tickers[0].ticker.length));
+  if (isRobotRaceRecord(text) || isNamedMascotBacklash(text)) return 12;
   if (/[“"][^”"]{2,24}[”"]/.test(text)) return 10;
   if (NAMEDISH.test(text)) return 8;
   if (isBiotechAnimal(text)) return 12;
@@ -355,7 +461,7 @@ function axisCharacter(text, tickers) {
 }
 
 function axisVisual(text) {
-  if (hasCreature(text)) return 15;
+  if (hasCreature(text) || isRobotRaceRecord(text)) return 15;
   if (/\b(mascot|character|companion|creature|persona)\b/i.test(text)) return 10;
   if (/\b(image templates|meme character)\b/i.test(text)) return 10;
   if (NAMEDISH.test(text) && /\b(city|colony)\b/i.test(text)) return 10;
@@ -394,6 +500,22 @@ function penalties(text, overlays) {
     n -= 25;
     reasons.push("price explainer");
   }
+  if (isStockJunk(text)) {
+    n -= 25;
+    reasons.push("stock junk");
+  }
+  if (isDullTechHarness(text)) {
+    n -= 25;
+    reasons.push("dull tech");
+  }
+  if (isGenericEuthanasia(text)) {
+    n -= 20;
+    reasons.push("generic euthanasia");
+  }
+  if (isThinElonGrok(text)) {
+    n -= 15;
+    reasons.push("thin elon/grok");
+  }
   if (/\bfalcon\s*9\b|\blion nebula\b/i.test(text)) {
     n -= 20;
     reasons.push("name collision");
@@ -403,6 +525,10 @@ function penalties(text, overlays) {
 
 function isPlayful(text, tickers, axes) {
   if (DULL.test(text) || isCuteClip(text)) return false;
+  if (isStockJunk(text) || isDullTechHarness(text) || isGenericEuthanasia(text) || isThinElonGrok(text)) {
+    return false;
+  }
+  if (isRobotRaceRecord(text) || isNamedMascotBacklash(text)) return true;
   if (isBiotechAnimal(text) && axes.visual >= 10) return true;
   if (hasCreature(text) && axes.rare >= 12) return true;
   if (axes.visual >= 10 && (axes.rare >= 12 || NAMEDISH.test(text) || axes.character >= 12)) return true;
@@ -465,6 +591,22 @@ export function isAutoMiaulHit(scored) {
   if (scored.reasons?.includes("cute clip") || scored.reasons?.includes("no viral potential")) return false;
   return true;
 }
+
+/** Named-animal auto hits that must survive prune / skip-churn for Discord. */
+export function isDurableNamedKeep(scored) {
+  if (!isAutoMiaulHit(scored)) return false;
+  return (scored.overlays || []).some((o) => o.id === "animal");
+}
+
+/** Stored-row predicate matching isDurableNamedKeep (never-posted only). */
+export const DURABLE_NAMED_KEEP_SQL = `
+  category != 'watch'
+  AND miaul_score >= ${MIAUL_AUTO_MIN}
+  AND narrative_band IN ('hot', 'rare')
+  AND miaul_template != 'weak-misc'
+  AND overlay_json LIKE '%"animal"%'
+  AND (discord_posted_at IS NULL OR discord_posted_at IN ('skip', 'backfill'))
+`;
 
 export const MIAUL_CALIBRATION = [
   {
@@ -611,6 +753,51 @@ export const MIAUL_CALIBRATION = [
   {
     id: "leonardo-cute-ocean",
     text: `Golden Retriever Thought He Knew All About the Ocean Until the First Wave Arrived. An Instagram video shows a curious Golden Retriever named Leonardo discovering how beach waves work, and his reaction is downright adorable.`,
+    wantHit: false,
+  },
+  {
+    id: "lightning-robot",
+    text: `Watch moment humanoid robot 'Lightning' breaks Usain Bolt's 100m world record at Beijing games. A humanoid robot named Lightning beats Bolt's 100m record.`,
+    wantHit: true,
+    wantAuto: true,
+    wantMin: 56,
+  },
+  {
+    id: "lightning-ap",
+    text: `Chinese robot beats Usain Bolt 100m world record in test run. A humanoid robot developed by Honor ran 100 meters in 9.32 seconds, beating the human world record held by Usain Bolt. The robot, dubbed Lightning, reached a peak speed of 14.5 meters per second.`,
+    wantHit: true,
+    wantAuto: true,
+    wantMin: 56,
+  },
+  {
+    id: "tempo-dez-dot",
+    text: `'NOT it': Some fans cry foul over new Toronto Tempo mascots. Some commentators online see Dez the snapping turtle and Dot the arctic hare as unsettling and uninspired.`,
+    wantHit: true,
+    wantMin: 50,
+  },
+  {
+    id: "zyme-wsb",
+    text: `ZYME to the moon. WSB YOLO $ZYME stock after earnings. WallStreetBets tendies.`,
+    wantHit: false,
+  },
+  {
+    id: "supergrok",
+    text: `xAI Adds Grok Build to OpenCode for SuperGrok Subs. SuperGrok subscribers can use Grok Build inside OpenCode.`,
+    wantHit: false,
+  },
+  {
+    id: "opencode-harness",
+    text: `OpenCode harness update for Grok Build. Dull tech harness notes for running the OpenCode OAuth SDK.`,
+    wantHit: false,
+  },
+  {
+    id: "dekalb-euthanasia",
+    text: `DeKalb County Animal Services facing euthanasia as shelter runs out of space. Dogs and cats in DeKalb face euthanasia due to overcrowding.`,
+    wantHit: false,
+  },
+  {
+    id: "grok-thin",
+    text: `Musk says Grok is getting better. Thin Elon/Grok reddit noise.`,
     wantHit: false,
   },
 ];
