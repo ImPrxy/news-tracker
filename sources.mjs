@@ -82,9 +82,12 @@ export const FEEDS = [
   sub("wallstreetbets", "business"),
 
   rss("verge", "The Verge", "tech", "https://www.theverge.com/rss/index.xml"),
+  rss("verge-ai", "The Verge AI", "tech", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"),
   rss("ars", "Ars Technica", "tech", "https://feeds.arstechnica.com/arstechnica/index"),
+  rss("ars-ai", "Ars Technica AI", "tech", "https://arstechnica.com/ai/feed/"),
   rss("wired", "Wired", "tech", "https://www.wired.com/feed/rss"),
   rss("techcrunch", "TechCrunch", "tech", "https://techcrunch.com/feed/"),
+  rss("techcrunch-ai", "TechCrunch AI", "tech", "https://techcrunch.com/category/artificial-intelligence/feed/"),
   rss("engadget", "Engadget", "tech", "https://www.engadget.com/rss.xml"),
   rss("mittr", "MIT Tech Review", "tech", "https://www.technologyreview.com/feed/"),
   rss("bbc-tech", "BBC Tech", "tech", "https://feeds.bbci.co.uk/news/technology/rss.xml"),
@@ -134,7 +137,11 @@ export const FEEDS = [
   // inserted=0 after the main feed wins the hash. Keep the official feed; item_count should be ~10.
   rss("popsci-animals", "PopSci Animals", "science", "https://www.popsci.com/category/animals/feed/"),
   rss("earthtouch", "Earth Touch", "science", "https://www.earthtouchnews.com/feed/"),
+  rss("zooborns", "ZooBorns", "science", "https://zooborns.com/feed/"),
   rss("yt-thedodo", "YouTube The Dodo", "science", "https://www.youtube.com/feeds/videos.xml?channel_id=UCINb0wqPz-A0dV9nARjJlOQ"),
+  rss("yt-natgeo-animals", "YouTube Nat Geo Animals", "science", "https://www.youtube.com/feeds/videos.xml?channel_id=UCDPk9MG2RexnOMGTD-YnSnA"),
+  rss("yt-bbc-earth", "YouTube BBC Earth", "science", "https://www.youtube.com/feeds/videos.xml?channel_id=UCwmZiChSryoWQCZMIQezgTg"),
+  rss("yt-sandiego-zoo", "YouTube San Diego Zoo", "science", "https://www.youtube.com/feeds/videos.xml?channel_id=UCC5NfQ6Mf0dq_eEwv4P_hWA"),
   rss("space", "Space.com", "science", "https://www.space.com/feeds/all"),
   rss("nasa", "NASA", "science", "https://www.nasa.gov/news-release/feed/"),
   // Official https://www.nasaspaceflight.com/feed/ 403s via Cloudflare from bot IPs.
@@ -169,6 +176,7 @@ export const FEEDS = [
   hunt("gnews-mars-named", "Mars named", "Mars (city OR colony OR called OR named OR roadmap)"),
   hunt("gnews-named-animal", "Named animal", "named (dog OR cat OR bear OR whale OR penguin OR frog OR elephant) (scientist OR zoo OR wildlife OR escaped OR journey OR record)"),
   hunt("gnews-naming-contest", "Naming contest", '"naming contest" (panda OR cub OR mascot OR animal)'),
+  hunt("zoo-naming", "Zoo naming", '("named" OR naming OR "has been named") (zoo OR sanctuary OR aquarium) (cub OR pup OR calf OR chick OR joey)'),
   hunt("gnews-stands-for", "Stands for", '"stands for" (program OR department) (meme OR acronym)'),
 
   sub("Awwducational"),
