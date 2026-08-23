@@ -4,6 +4,7 @@ export const CHANNELS = [
   { id: "wire", label: "Wire", kicker: "Local · RSS · Reddit · Headlines only" },
   { id: "miaul", label: "Miaul", kicker: "Narrative grade × Elon / gov / justice / animals" },
   { id: "watch", label: "Watch", kicker: "Site diffs · public HTML/JS · allowlist" },
+  { id: "x", label: "X", kicker: "Pulse curated finds · local POST" },
 ];
 
 export const CATEGORIES = [

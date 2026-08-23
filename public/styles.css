@@ -189,7 +189,7 @@ h1 {
 
 .channels {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   margin-bottom: 16px;
 }
@@ -198,12 +198,12 @@ h1 {
   background: transparent;
   color: var(--muted);
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 8px 4px;
   cursor: pointer;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  font-size: 12px;
+  font-size: 11px;
 }
 .channel.active {
   background: var(--text);
@@ -220,10 +220,26 @@ h1 {
   border-color: #c4a574;
   color: #14110c;
 }
+.channel.x.active {
+  background: #e7e9ea;
+  border-color: #e7e9ea;
+  color: #0e0f10;
+}
 body.watch {
   --accent: #c4a574;
 }
 body.watch .masthead { border-bottom-color: #c4a574; }
+body.x {
+  --accent: #e7e9ea;
+}
+body.x .masthead { border-bottom-color: #e7e9ea; }
+.x-rail-note {
+  margin: 8px 6px 0;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.x-eng { color: var(--dim); }
 .rail {
   border-right: 1px solid var(--line);
   padding: 18px 16px 32px;
