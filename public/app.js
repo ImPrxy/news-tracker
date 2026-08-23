@@ -89,10 +89,14 @@ function renderCounts() {
   } else if (state.channel === "x") {
     if (s.x != null) parts.push(`${s.x.toLocaleString()} X finds`);
     if (s.stories != null) parts.push(`${s.stories.toLocaleString()} in wire`);
+  } else if (state.channel === "reddit") {
+    if (s.reddit != null) parts.push(`${s.reddit.toLocaleString()} reddit`);
+    if (s.stories != null) parts.push(`${s.stories.toLocaleString()} in wire`);
   } else {
     if (s.stories != null) parts.push(`${s.stories.toLocaleString()} stories`);
     if (s.miaul) parts.push(`${s.miaul} miaul`);
     if (s.watch) parts.push(`${s.watch} watch`);
+    if (s.reddit) parts.push(`${s.reddit} reddit`);
     if (s.x) parts.push(`${s.x} x`);
   }
   if (s.ok != null) parts.push(`${s.ok} feeds ok`);
@@ -236,6 +240,8 @@ function renderSources() {
   const rows = state.sources.filter((src) => {
     if (state.channel === "watch") return src.kind === "watch";
     if (src.kind === "watch") return false;
+    if (state.channel === "reddit") return src.kind === "reddit";
+    if (src.kind === "reddit") return state.channel === "miaul";
     if (state.channel === "miaul") return true;
     return state.category === "all" || src.category === state.category;
   });
@@ -767,6 +773,8 @@ function renderList(items, append) {
     copy.textContent = `No Miaul hits from ${name}.`;
   } else if (state.source && state.channel === "watch") {
     copy.textContent = `No site diffs from ${name} yet.`;
+  } else if (state.source && state.channel === "reddit") {
+    copy.textContent = `No Reddit stories from ${name}.`;
   } else if (state.source) {
     copy.textContent = `No stories from ${name}.`;
   } else if (state.channel === "miaul") {
@@ -775,6 +783,8 @@ function renderList(items, append) {
     copy.textContent = "No site diffs yet. The first pass stores a baseline.";
   } else if (state.channel === "x") {
     copy.textContent = "No X finds yet. Pulse POSTs curated posts to /api/x.";
+  } else if (state.channel === "reddit") {
+    copy.textContent = "No Reddit stories yet.";
   } else {
     copy.textContent = "No stories yet.";
   }
@@ -783,9 +793,10 @@ function renderList(items, append) {
     const jump = document.createElement("button");
     jump.type = "button";
     jump.className = "text-btn empty-action";
-    jump.textContent = `View ${wireN} in Wire`;
+    const dest = sourceKind(state.source) === "reddit" ? "reddit" : "wire";
+    jump.textContent = dest === "reddit" ? `View ${wireN} in Reddit` : `View ${wireN} in Wire`;
     jump.addEventListener("click", () => {
-      setChannel("wire", { keepSource: true });
+      setChannel(dest, { keepSource: true });
       load(true);
     });
     emptyEl.append(jump);
@@ -818,7 +829,8 @@ async function load(reset) {
 async function loadSources() {
   const data = await getJson("/api/sources");
   state.channels = data.channels || [
-    { id: "wire", label: "Wire", kicker: "Local · RSS · Reddit · Headlines only" },
+    { id: "wire", label: "Wire", kicker: "Local · RSS · Headlines only" },
+    { id: "reddit", label: "Reddit", kicker: "Subreddits · Headlines only" },
     { id: "miaul", label: "Miaul", kicker: "Narrative grade × Elon / gov / justice / animals" },
     { id: "watch", label: "Watch", kicker: "Site diffs · public HTML/JS · allowlist" },
     { id: "x", label: "X", kicker: "Pulse curated finds · local POST" },

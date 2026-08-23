@@ -645,6 +645,8 @@ export function rescoreMiaul(db, { days = 3 } = {}) {
   return rows.length;
 }
 
+const REDDIT_SOURCE_SQL = "(source_id LIKE 'reddit-%' OR source_id IN (SELECT source_id FROM feed_status WHERE kind = 'reddit'))";
+
 function storyWhere({ q = "", source = "", category = "", channel = "wire" } = {}) {
   const where = [];
   const params = [];
@@ -662,8 +664,15 @@ function storyWhere({ q = "", source = "", category = "", channel = "wire" } = {
     }
   } else if (channel === "watch") {
     where.push("category = 'watch'");
+  } else if (channel === "reddit") {
+    where.push(REDDIT_SOURCE_SQL);
+    if (category && category !== "all") {
+      where.push("category = ?");
+      params.push(category);
+    }
   } else {
     where.push("category != 'watch'");
+    where.push(`NOT ${REDDIT_SOURCE_SQL}`);
     if (category && category !== "all") {
       where.push("category = ?");
       params.push(category);
@@ -775,6 +784,8 @@ export function trackerStatus(db) {
         WHERE category != 'watch'
           AND miaul_template != 'weak-misc' AND miaul_score >= ${MIAUL_MIN}) AS miaul,
       (SELECT COUNT(*) FROM stories WHERE category = 'watch') AS watch,
+      (SELECT COUNT(*) FROM stories
+        WHERE (source_id LIKE 'reddit-%' OR source_id IN (SELECT source_id FROM feed_status WHERE kind = 'reddit'))) AS reddit,
       (SELECT COUNT(*) FROM x_items) AS x
   `).get();
   return {
@@ -784,6 +795,7 @@ export function trackerStatus(db) {
     fail: counts.fail,
     miaul: counts.miaul,
     watch: counts.watch,
+    reddit: counts.reddit,
     x: counts.x,
     lastRefreshAt: getMeta(db, "last_refresh_at"),
     lastXAt: getMeta(db, "last_x_at"),
