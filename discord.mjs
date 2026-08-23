@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR, getStoryById, persistMiaulScore } from "./db.mjs";
-import { MIAUL_MIN, MIAUL_AUTO_MIN, scoreMiaul, isAutoMiaulHit } from "./miaul.mjs";
+import { MIAUL_MIN, MIAUL_AUTO_MIN, scoreMiaul, isAutoMiaulHit, DURABLE_NAMED_KEEP_SQL } from "./miaul.mjs";
 import { stripHtml } from "./parse.mjs";
 
 const CONFIG_PATH = join(DATA_DIR, "discord.json");
@@ -312,30 +312,37 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
   const cfg = loadDiscordConfig();
   if (!cfg.webhookUrl || !cfg.autoMiaul) return { posted: 0, skipped: true };
 
-  // Never dump a backlog. Anything not from this ingest is skipped, not posted.
+  // Never dump a generic backlog. Named-animal auto hits stay eligible
+  // even if they were skip-churned or not from this ingest — they were
+  // hot and never successfully posted (hash/prune churn).
   if (since) {
     db.prepare(`
       UPDATE stories
          SET discord_posted_at = 'skip'
        WHERE discord_posted_at IS NULL
          AND fetched_at < ?
+         AND NOT (${DURABLE_NAMED_KEEP_SQL})
     `).run(since);
   } else {
     db.prepare(`
       UPDATE stories
          SET discord_posted_at = 'skip'
        WHERE discord_posted_at IS NULL
+         AND NOT (${DURABLE_NAMED_KEEP_SQL})
     `).run();
     return { posted: 0, skipped: true };
   }
 
-  // Never trust stale DB scores. Re-score every new unposted row, persist, then
+  // Never trust stale DB scores. Re-score this-ingest rows plus durable
+  // named-animal keeps (skip/null, never ISO-posted), persist, then
   // auto-post only if the LIVE score is ≥56 and the band is hot/rare.
   const rows = db.prepare(`
     SELECT id FROM stories
-     WHERE discord_posted_at IS NULL
-       AND category != 'watch'
-       AND fetched_at >= ?
+     WHERE category != 'watch'
+       AND (
+         (discord_posted_at IS NULL AND fetched_at >= ?)
+         OR (${DURABLE_NAMED_KEEP_SQL})
+       )
      ORDER BY id DESC
   `).all(since);
 
@@ -387,6 +394,7 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
        SET discord_posted_at = 'skip'
      WHERE discord_posted_at IS NULL
        AND fetched_at >= ?
+       AND NOT (${DURABLE_NAMED_KEEP_SQL})
   `).run(since);
 
   return { posted };
