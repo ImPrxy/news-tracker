@@ -149,6 +149,7 @@ function readQuery(url) {
       const c = (q.get("channel") || "wire").trim();
       if (c === "miaul") return "miaul";
       if (c === "watch") return "watch";
+      if (c === "reddit") return "reddit";
       return "wire";
     })(),
     limit: Math.min(200, Math.max(1, Number(q.get("limit") || 80))),
