@@ -192,8 +192,9 @@ export async function runIngest(db, { feeds = FEEDS, log = console.log } = {}) {
 
   pruneStaleSources(db, [...feeds, ...WATCHES].map((feed) => feed.id));
   maybeRescoreMiaul(db, { log });
-  // After rescore so named-animal auto hits are protected even if they
-  // were boring in the DB at insert time (Luffy/Gus publish dates are old).
+  // After rescore so named-animal rows are prune-protected even if they
+  // were boring at insert. pruneOld ages by fetched_at (touched on upsert)
+  // so old published_at no longer delete+reinsert the same URL.
   const pruned = pruneOld(db, 14);
   const discord = await postNewMiaulHits(db, { log, since });
   const finishedAt = new Date().toISOString();

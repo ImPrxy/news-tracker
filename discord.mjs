@@ -4,8 +4,15 @@
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { DATA_DIR, getStoryById, persistMiaulScore } from "./db.mjs";
-import { MIAUL_MIN, MIAUL_AUTO_MIN, scoreMiaul, isAutoMiaulHit, DURABLE_NAMED_KEEP_SQL } from "./miaul.mjs";
+import {
+  DATA_DIR,
+  getStoryById,
+  persistMiaulScore,
+  findRecentDiscordFingerprint,
+  recordDiscordFingerprints,
+  markStoryDiscordReceipt,
+} from "./db.mjs";
+import { MIAUL_MIN, MIAUL_AUTO_MIN, scoreMiaul, isAutoMiaulHit, isDurableNamedKeep, DURABLE_NAMED_KEEP_SQL } from "./miaul.mjs";
 import { stripHtml } from "./parse.mjs";
 
 const CONFIG_PATH = join(DATA_DIR, "discord.json");
@@ -286,7 +293,14 @@ export async function postManual({ title = "", body = "", url = "", test = false
 
 /** True only for a real send receipt. `skip` / `backfill` are not posts. */
 export function isDiscordPosted(value) {
-  return /^\d{4}-\d{2}-\d{2}T/.test(String(value || ""));
+  const raw = String(value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw)) return false;
+  return Number.isFinite(Date.parse(raw));
+}
+
+function isNamedAnimalStory(story) {
+  const overlays = story?.overlays || [];
+  return overlays.some((o) => o === "animal" || o?.id === "animal");
 }
 
 export async function postStory(db, story, { force = false, test = false } = {}) {
@@ -294,6 +308,15 @@ export async function postStory(db, story, { force = false, test = false } = {})
   if (!story) throw new Error("story not found");
   if (!test && !force && isDiscordPosted(story.discord_posted_at)) {
     return { ok: true, skipped: true, postedAt: story.discord_posted_at };
+  }
+  if (!test && !force) {
+    const prior = findRecentDiscordFingerprint(db, story, {
+      forever: isNamedAnimalStory(story),
+    });
+    if (prior) {
+      markStoryDiscordReceipt(db, story.id, prior.posted_at);
+      return { ok: true, skipped: true, postedAt: prior.posted_at, reason: "fingerprint" };
+    }
   }
   const extraBody = await redditSelftext(story.url);
   const payload = buildDiscordPayload(story, { extraBody });
@@ -304,7 +327,8 @@ export async function postStory(db, story, { force = false, test = false } = {})
   await postWebhook(webhook, payload);
   if (test) return { ok: true, test: true, thesis: buildThesis(story, extraBody).thesis };
   const postedAt = new Date().toISOString();
-  db.prepare("UPDATE stories SET discord_posted_at = ? WHERE id = ?").run(postedAt, story.id);
+  markStoryDiscordReceipt(db, story.id, postedAt);
+  recordDiscordFingerprints(db, story, postedAt);
   return { ok: true, postedAt, thesis: buildThesis(story, extraBody).thesis };
 }
 
@@ -367,6 +391,15 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
       db.prepare("UPDATE stories SET discord_posted_at = 'skip' WHERE id = ?").run(story.id);
       continue;
     }
+    if (isDiscordPosted(story.discord_posted_at)) continue;
+    const prior = findRecentDiscordFingerprint(db, story, {
+      forever: isDurableNamedKeep(scored),
+    });
+    if (prior) {
+      // Same narrative already sent (possibly under another story id).
+      markStoryDiscordReceipt(db, story.id, prior.posted_at);
+      continue;
+    }
     hits.push({ story, scored });
   }
 
@@ -379,7 +412,11 @@ export async function postNewMiaulHits(db, { log = console.log, since = "" } = {
       continue;
     }
     try {
-      await postStory(db, story, { force: false });
+      const result = await postStory(db, story, { force: false });
+      if (result.skipped) {
+        log(`discord skip   ${result.reason || "already posted"} ${String(story.title).slice(0, 64)}`);
+        continue;
+      }
       posted += 1;
       log(`discord miaul  m=${scored.score} ${String(story.title).slice(0, 64)}`);
       await sleep(GAP_MS);

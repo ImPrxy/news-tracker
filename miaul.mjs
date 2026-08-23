@@ -598,13 +598,18 @@ export function isDurableNamedKeep(scored) {
   return (scored.overlays || []).some((o) => o.id === "animal");
 }
 
-/** Stored-row predicate matching isDurableNamedKeep (never-posted only). */
-export const DURABLE_NAMED_KEEP_SQL = `
+/** Named-animal hot/rare rows kept across prune even after a Discord send. */
+export const DURABLE_NAMED_PRUNE_SQL = `
   category != 'watch'
   AND miaul_score >= ${MIAUL_AUTO_MIN}
   AND narrative_band IN ('hot', 'rare')
   AND miaul_template != 'weak-misc'
   AND overlay_json LIKE '%"animal"%'
+`;
+
+/** Stored-row predicate matching isDurableNamedKeep (never-posted only). */
+export const DURABLE_NAMED_KEEP_SQL = `
+  ${DURABLE_NAMED_PRUNE_SQL.trim()}
   AND (discord_posted_at IS NULL OR discord_posted_at IN ('skip', 'backfill'))
 `;
 
