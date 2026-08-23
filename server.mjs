@@ -11,7 +11,7 @@ import { extname, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FEEDS, CATEGORIES, CHANNELS, KINDS } from "./sources.mjs";
 import { WATCHES } from "./watches.mjs";
-import { DATA_DIR, listSources, openDb, queryStories, queryXItems, upsertXItem, trackerStatus, getStoryById } from "./db.mjs";
+import { DATA_DIR, listSources, openDb, queryStories, queryXItems, upsertXItem, setXFeedback, queryXFeedbackSummary, trackerStatus, getStoryById } from "./db.mjs";
 import { MIAUL_TEMPLATES } from "./miaul.mjs";
 import { runIngest } from "./ingest.mjs";
 import { discordStatus, postManual, postStory, sendTest } from "./discord.mjs";
@@ -224,6 +224,30 @@ const server = createServer(async (req, res) => {
     } catch (err) {
       const msg = err.message || "x upsert failed";
       const status = /required|invalid|bad json|body too large/i.test(msg) ? 400 : 500;
+      sendJson(res, status, { error: msg });
+    }
+    return;
+  }
+
+  // Pulse reads this to bias keep/ignore. Counts + recent rated finds (no ML).
+  if (url.pathname === "/api/x/feedback/summary" && req.method === "GET") {
+    sendJson(res, 200, queryXFeedbackSummary(db, {
+      recentLimit: Math.min(200, Math.max(1, Number(url.searchParams.get("limit") || 50))),
+    }));
+    return;
+  }
+
+  const xFeedback = url.pathname.match(/^\/api\/x\/(\d+)\/feedback$/);
+  if (xFeedback && req.method === "POST") {
+    try {
+      const body = await readJson(req);
+      const result = setXFeedback(db, xFeedback[1], body);
+      sendJson(res, 200, result);
+    } catch (err) {
+      const msg = err.message || "x feedback failed";
+      const status = /not found/i.test(msg) ? 404
+        : /required|invalid|bad json|body too large/i.test(msg) ? 400
+        : 500;
       sendJson(res, status, { error: msg });
     }
     return;

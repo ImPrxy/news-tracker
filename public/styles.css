@@ -240,6 +240,44 @@ body.x .masthead { border-bottom-color: #e7e9ea; }
   line-height: 1.4;
 }
 .x-eng { color: var(--dim); }
+.x-card {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+.x-card .story { border-bottom: 0; padding-bottom: 10px; }
+.x-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 4px 2px;
+}
+.x-fb-btn {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.x-fb-btn:hover { border-color: var(--text); color: var(--text); }
+.x-fb-btn:disabled { opacity: 0.65; cursor: default; }
+.x-fb-btn.bad.selected {
+  background: #2a1414;
+  border-color: #6a3333;
+  color: #e08a8a;
+}
+.x-fb-btn.okay.selected {
+  background: #222428;
+  border-color: #4a4d52;
+  color: var(--text);
+}
+.x-fb-btn.good.selected {
+  background: #182418;
+  border-color: #35573a;
+  color: #9dcf8a;
+}
 .rail {
   border-right: 1px solid var(--line);
   padding: 18px 16px 32px;
